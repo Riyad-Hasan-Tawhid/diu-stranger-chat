@@ -1,0 +1,44 @@
+'use client';
+import { io } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import type { ClientToServerEvents, ServerToClientEvents } from './socketTypes.js';
+
+export type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+let socket: ClientSocket | null = null;
+
+function getDeviceId() {
+  // Random anonymous id kept only in this browser; lets us block abusers without accounts.
+  try {
+    let id = localStorage.getItem('dsc_device');
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem('dsc_device', id);
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Singleton Socket.IO client (shared by the landing counter and the chat page). */
+export function getSocket() {
+  if (typeof window === 'undefined') return null;
+  if (!socket) {
+    const url = process.env.NEXT_PUBLIC_SOCKET_URL || undefined;
+    socket = io(url, {
+      autoConnect: false,
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionDelay: 500,
+      reconnectionDelayMax: 4000,
+      auth: { deviceId: getDeviceId() },
+    }) as ClientSocket;
+  }
+  return socket;
+}
+
+export function requireSocket(): ClientSocket {
+  const client = getSocket();
+  if (!client) throw new Error('Socket.IO is only available in the browser');
+  return client;
+}
