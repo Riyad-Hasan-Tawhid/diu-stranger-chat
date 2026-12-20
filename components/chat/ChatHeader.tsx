@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { DotsIcon, ExitIcon, FlagIcon, SkipIcon } from './Icons';
+import { DotsIcon, ExitIcon, FlagIcon, SkipIcon, SoundOffIcon, SoundOnIcon } from './Icons';
 import type { ChatStatus } from '@/lib/types';
 
 interface ChatHeaderProps {
@@ -10,9 +10,11 @@ interface ChatHeaderProps {
   onNext: () => void;
   onStop: () => void;
   onReport: () => void;
+  notificationSoundEnabled: boolean;
+  onToggleNotificationSound: () => void;
 }
 
-export function ChatHeader({ status, connected, online, onNext, onStop, onReport }: ChatHeaderProps) {
+export function ChatHeader({ status, connected, online, onNext, onStop, onReport, notificationSoundEnabled, onToggleNotificationSound }: ChatHeaderProps) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -40,6 +42,16 @@ export function ChatHeader({ status, connected, online, onNext, onStop, onReport
       </div>
       <button className="btn btn-primary !px-3 !py-2" onClick={onNext}><SkipIcon /><span>{left ? "New" : "Next"}</span></button>
       <button className="btn btn-ghost !px-3 !py-2" onClick={onStop}><ExitIcon /><span className="hidden sm:inline">End Chat</span></button>
+      <button
+        className="btn btn-ghost !p-2.5"
+        type="button"
+        aria-label={`Notification sound ${notificationSoundEnabled ? 'on' : 'off'}`}
+        aria-pressed={notificationSoundEnabled}
+        title={`Notification sound ${notificationSoundEnabled ? 'on' : 'off'}`}
+        onClick={onToggleNotificationSound}
+      >
+        {notificationSoundEnabled ? <SoundOnIcon /> : <SoundOffIcon />}
+      </button>
       <div className="relative" ref={ref}>
         <button className="btn btn-ghost !p-2.5" aria-label="More options" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><DotsIcon /></button>
         {menu && (

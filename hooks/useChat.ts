@@ -15,6 +15,7 @@ type SearchEvent = typeof EVENTS.FIND | typeof EVENTS.NEXT;
  */
 export function useChat() {
   const [status, setStatusState] = useState<ChatStatus>('idle');
+  const [notificationSoundEnabled, setNotificationSoundEnabled] = useState(true);
   const [endReason, setEndReason] = useState<EndReason>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -33,6 +34,9 @@ export function useChat() {
   const typingSent = useRef(false);
   const lastTypingEmit = useRef(0);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const notificationSoundEnabledRef = useRef(true);
+  const notificationAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioErrorReported = useRef(false);
 
   const setStatus = useCallback((s: ChatStatus) => {
     statusRef.current = s;
@@ -44,6 +48,53 @@ export function useChat() {
     clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), 4000);
   }, []);
+
+  useEffect(() => {
+    try {
+      const savedPreference = localStorage.getItem('dsc_notification_sound');
+      if (savedPreference === 'true' || savedPreference === 'false') {
+        const enabled = savedPreference === 'true';
+        notificationSoundEnabledRef.current = enabled;
+        setNotificationSoundEnabled(enabled);
+      }
+    } catch {
+      flash('Could not load your notification sound preference.', 'warn');
+    }
+
+    const audio = new Audio('/message-notification.mp3');
+    audio.preload = 'auto';
+    notificationAudioRef.current = audio;
+    audio.load();
+
+    const unlockAudio = () => {
+      document.removeEventListener('pointerdown', unlockAudio);
+      document.removeEventListener('keydown', unlockAudio);
+      audio.muted = true;
+      const playback = audio.play();
+      if (playback) {
+        void playback.then(() => {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = false;
+        }).catch(() => {
+          audio.muted = false;
+        });
+      } else {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.muted = false;
+      }
+    };
+    document.addEventListener('pointerdown', unlockAudio);
+    document.addEventListener('keydown', unlockAudio);
+
+    return () => {
+      document.removeEventListener('pointerdown', unlockAudio);
+      document.removeEventListener('keydown', unlockAudio);
+      audio.pause();
+      notificationAudioRef.current = null;
+    };
+  }, [flash]);
 
   const resetConversation = useCallback(() => {
     setMessages([]);
@@ -103,6 +154,16 @@ export function useChat() {
     };
     const onMessage = (m: { id: string; text: string; ts: number }) => {
       if (statusRef.current !== 'connected') return;
+      if (notificationSoundEnabledRef.current && notificationAudioRef.current) {
+        const audio = notificationAudioRef.current;
+        audio.currentTime = 0;
+        void audio.play().catch(() => {
+          if (!audioErrorReported.current) {
+            audioErrorReported.current = true;
+            flash('Notification sound could not be played. Check your browser audio settings.', 'warn');
+          }
+        });
+      }
       clearTimeout(partnerTypingTimer.current);
       setPartnerTyping(false);
       setMessages((prev) => [...prev, { id: m.id, from: 'stranger' as const, text: m.text, ts: m.ts }].slice(-MAX_MESSAGES));
@@ -215,6 +276,17 @@ export function useChat() {
     setPartnerTyping(false);
   }, [setStatus]);
 
+  const toggleNotificationSound = useCallback(() => {
+    const enabled = !notificationSoundEnabledRef.current;
+    notificationSoundEnabledRef.current = enabled;
+    setNotificationSoundEnabled(enabled);
+    try {
+      localStorage.setItem('dsc_notification_sound', String(enabled));
+    } catch {
+      flash('Could not save your notification sound preference.', 'warn');
+    }
+  }, [flash]);
+
   const setTypingOff = useCallback(() => {
     if (typingOffTimer.current) clearTimeout(typingOffTimer.current);
     if (typingSent.current) {
@@ -283,6 +355,8 @@ export function useChat() {
     blockedUntil,
     appConfig,
     notice,
+    notificationSoundEnabled,
+    toggleNotificationSound,
     flash,
     start,
     next,

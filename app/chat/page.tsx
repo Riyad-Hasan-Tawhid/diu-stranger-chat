@@ -53,6 +53,8 @@ export default function ChatPage() {
               onNext={next}
               onStop={stop}
               onReport={() => setReporting(true)}
+              notificationSoundEnabled={chat.notificationSoundEnabled}
+              onToggleNotificationSound={chat.toggleNotificationSound}
             />
             <MessageList
               messages={chat.messages}
