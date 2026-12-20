@@ -16,6 +16,7 @@ interface GroupMessageRecord {
   senderSocketId: string;
   strangerId: string;
   identityKeys: string[];
+  text: string;
 }
 
 const participants = new Map<string, GroupParticipant>();
@@ -70,11 +71,15 @@ export function leaveGroup(io: ChatServer, socketId: string): boolean {
 export function sendGroupMessage(
   io: ChatServer,
   session: ChatSession,
-  text: string
+  text: string,
+  replyToId?: string
 ): { id: string; ts: number } | null {
   const participant = participants.get(session.id);
   if (!participant) return null;
   if (participants.size < GROUP_LIMITS.MIN_PARTICIPANTS) return null;
+
+  const replyTo = replyToId ? messages.get(replyToId) : undefined;
+  if (replyToId && !replyTo) return null;
 
   const id = randomUUID();
   const ts = Date.now();
@@ -82,6 +87,7 @@ export function sendGroupMessage(
     senderSocketId: session.id,
     strangerId: participant.strangerId,
     identityKeys: session.identityKeys,
+    text,
   });
   while (messages.size > MAX_REPORTABLE_MESSAGES) {
     const oldestId = messages.keys().next().value;
@@ -93,6 +99,9 @@ export function sendGroupMessage(
     strangerId: participant.strangerId,
     text,
     ts,
+    ...(replyTo && replyToId
+      ? { replyTo: { id: replyToId, text: replyTo.text, strangerId: replyTo.strangerId } }
+      : {}),
   });
   return { id, ts };
 }

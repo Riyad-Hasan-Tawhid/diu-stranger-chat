@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSocket, requireSocket } from '@/lib/socketClient';
 import { EVENTS, ERROR_CODES, LIMITS } from '@/lib/constants';
 import { useNotificationSound } from '@/hooks/useNotificationSound';
-import type { ChatMessage, ChatStatus, EndReason, Notice, PublicConfig, ReportReason, ReportResult } from '@/lib/types';
+import type { ChatMessage, ChatStatus, EndReason, MessageReply, Notice, PublicConfig, ReportReason, ReportResult } from '@/lib/types';
 
 const MAX_MESSAGES = 500;
 let localId = 0;
@@ -108,18 +108,27 @@ export function useChat() {
       resetConversation();
       setStatus('connected');
     };
-    const onMessage = (m: { id: string; text: string; ts: number }) => {
+    const onMessage = (m: { id: string; text: string; ts: number; replyTo?: { id: string; text: string; senderIsAuthor: boolean } }) => {
       if (statusRef.current !== 'connected') return;
       playNotificationSound();
       clearTimeout(partnerTypingTimer.current);
       setPartnerTyping(false);
-      setMessages((prev) => [...prev, { id: m.id, from: 'stranger' as const, text: m.text, ts: m.ts }].slice(-MAX_MESSAGES));
+      const replyTo: MessageReply | undefined = m.replyTo && {
+        id: m.replyTo.id,
+        text: m.replyTo.text,
+        from: m.replyTo.senderIsAuthor ? 'stranger' : 'me',
+      };
+      setMessages((prev) => [...prev, { id: m.id, from: 'stranger' as const, text: m.text, ts: m.ts, replyTo }].slice(-MAX_MESSAGES));
       pendingSeenIds.current.add(m.id);
       requestAnimationFrame(markVisibleMessagesSeen);
     };
     const onMessageUnsent = ({ id }: { id: string }) => {
       pendingSeenIds.current.delete(id);
-      setMessages((prev) => prev.filter((message) => message.id !== id));
+      setMessages((prev) => prev
+        .filter((message) => message.id !== id)
+        .map((message) => message.replyTo?.id === id
+          ? { ...message, replyTo: { ...message.replyTo, text: 'Message unsent' } }
+          : message));
     };
     const onSeen = ({ id }: { id: string }) => {
       setMessages((prev) => prev.map((message) =>
@@ -251,7 +260,7 @@ export function useChat() {
   }, [setTypingOff]);
 
   const send = useCallback(
-    (raw: string) => {
+    (raw: string, replyTo?: MessageReply) => {
       const socket = requireSocket();
       const text = raw.trim();
       if (!text || statusRef.current !== 'connected' || !socket.connected) return false;
@@ -259,17 +268,25 @@ export function useChat() {
       setTypingOff();
       const id = crypto.randomUUID();
       const ts = Date.now();
-      setMessages((prev) => [...prev, { id, from: 'me' as const, text, ts, state: 'sending' as const }].slice(-MAX_MESSAGES));
+      setMessages((prev) => [...prev, {
+        id,
+        from: 'me' as const,
+        text,
+        ts,
+        replyTo,
+        state: 'sending' as const,
+      }].slice(-MAX_MESSAGES));
       const patch = (state: 'sent' | 'failed') => setMessages((prev) => prev.map((message) =>
         message.id === id
           ? { ...message, state: message.state === 'seen' && state === 'sent' ? 'seen' : state }
           : message
       ));
-      void socket.timeout(8000).emitWithAck(EVENTS.MESSAGE, { id, text }).then((res) => {
+      void socket.timeout(8000).emitWithAck(EVENTS.MESSAGE, { id, text, replyToId: replyTo?.id }).then((res) => {
         if (!res?.ok) {
           patch('failed');
           if (res?.error === ERROR_CODES.RATE_LIMITED) flash('Too fast. Message not sent.', 'warn');
           else if (res?.error === ERROR_CODES.DUPLICATE_MESSAGE) flash('Please do not repeat the same message.', 'warn');
+          else if (res?.error === ERROR_CODES.MESSAGE_NOT_FOUND) flash('The message you are replying to is no longer available.', 'warn');
           else if (res?.error === ERROR_CODES.NOT_IN_CHAT) flash('The chat has already ended.', 'warn');
           else flash('Message could not be sent.', 'warn');
         } else patch('sent');
@@ -283,7 +300,11 @@ export function useChat() {
   );
 
   const deleteMessageForMe = useCallback((id: string) => {
-    setMessages((prev) => prev.filter((message) => message.id !== id));
+    setMessages((prev) => prev
+      .filter((message) => message.id !== id)
+      .map((message) => message.replyTo?.id === id
+        ? { ...message, replyTo: { ...message.replyTo, text: 'Message deleted' } }
+        : message));
   }, []);
 
   const unsendMessageForEveryone = useCallback((id: string) => {

@@ -18,6 +18,13 @@ export interface MessageAck extends ActionAck {
 export interface MessagePayload {
   id: string;
   text: string;
+  replyToId?: string;
+}
+
+export interface PrivateReplyPayload {
+  id: string;
+  text: string;
+  senderIsAuthor: boolean;
 }
 
 export interface TypingPayload {
@@ -39,6 +46,11 @@ export interface GroupMessagePayload {
   strangerId: string;
   text: string;
   ts: number;
+  replyTo?: {
+    id: string;
+    text: string;
+    strangerId: string;
+  };
 }
 
 export interface ServerToClientEvents {
@@ -48,7 +60,7 @@ export interface ServerToClientEvents {
   'chat:stopped': (payload: { reason: 'stopped' | 'timeout' }) => void;
   'chat:blocked': (payload: { until: number; reason: string }) => void;
   'chat:error': (payload: { code: string; retryAfterMs?: number }) => void;
-  'chat:message': (payload: { id: string; text: string; ts: number }) => void;
+  'chat:message': (payload: { id: string; text: string; ts: number; replyTo?: PrivateReplyPayload }) => void;
   'chat:message-unsent': (payload: { id: string }) => void;
   'chat:seen': (payload: { id: string }) => void;
   'chat:typing': (payload: TypingPayload) => void;
@@ -72,7 +84,7 @@ export interface ClientToServerEvents {
   'chat:report': (payload: ReportPayload, ack?: (response: ReportResult) => void) => void;
   'group:join': (ack?: (response: ActionAck) => void) => void;
   'group:leave': (ack?: (response: ActionAck) => void) => void;
-  'group:message-send': (payload: { text: string }, ack?: (response: MessageAck) => void) => void;
+  'group:message-send': (payload: { text: string; replyToId?: string }, ack?: (response: MessageAck) => void) => void;
   'group:message-unsend': (payload: { id: string }, ack?: (response: ActionAck) => void) => void;
 }
 

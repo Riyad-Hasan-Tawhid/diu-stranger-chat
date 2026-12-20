@@ -18,10 +18,16 @@ export function registerGroupChatHandlers(io: ChatServer, socket: ChatSocket): v
   });
 
   guarded(io, socket, { event: EVENTS.GROUP_MESSAGE_SEND, bucket: 'message', checkBlock: true }, (session, payload, ack) => {
-    const result = payload && typeof payload === 'object'
-      ? sanitizeMessage((payload as { text?: unknown }).text)
+    const message = payload && typeof payload === 'object'
+      ? payload as { text?: unknown; replyToId?: unknown }
+      : undefined;
+    const result = message
+      ? sanitizeMessage(message.text)
       : { ok: false as const, code: ERROR_CODES.INVALID_MESSAGE };
     if (!result.ok) return ack({ ok: false, error: result.code });
+    if (message?.replyToId !== undefined && (typeof message.replyToId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(message.replyToId))) {
+      return ack({ ok: false, error: ERROR_CODES.INVALID_MESSAGE });
+    }
     if (isDuplicateSpam(session, result.text)) {
       return ack({ ok: false, error: ERROR_CODES.DUPLICATE_MESSAGE });
     }
@@ -32,9 +38,14 @@ export function registerGroupChatHandlers(io: ChatServer, socket: ChatSocket): v
       return ack({ ok: false, error: ERROR_CODES.GROUP_NOT_READY });
     }
 
-    const message = sendGroupMessage(io, session, result.text);
-    if (!message) return ack({ ok: false, error: ERROR_CODES.NOT_IN_GROUP });
-    ack({ ok: true, ts: message.ts });
+    const sent = sendGroupMessage(io, session, result.text, message?.replyToId as string | undefined);
+    if (!sent) {
+      return ack({
+        ok: false,
+        error: message?.replyToId ? ERROR_CODES.MESSAGE_NOT_FOUND : ERROR_CODES.NOT_IN_GROUP,
+      });
+    }
+    ack({ ok: true, ts: sent.ts });
   });
 
   guarded(io, socket, { event: EVENTS.GROUP_MESSAGE_UNSEND, bucket: 'action', checkBlock: true }, (session, payload, ack) => {

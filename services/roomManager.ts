@@ -5,8 +5,8 @@ import type { ChatSession, ChatRoom } from './types.js';
 import type { ChatServer } from '../lib/socketTypes.js';
 
 /**
- * Private chat rooms. A room only stores the two session ids and timestamps.
- * No message is ever stored here; messages are relayed and forgotten.
+ * Private chat rooms retain bounded in-memory message text for reply previews.
+ * Room data is discarded when the conversation ends.
  */
 const rooms = new Map<string, ChatRoom>();
 
@@ -17,6 +17,7 @@ export function createRoom(io: ChatServer, a: ChatSession, b: ChatSession): Chat
     members: [a.id, b.id],
     createdAt: Date.now(),
     messageOwners: new Map(),
+    messageTexts: new Map(),
     unsentMessageIds: new Set(),
   });
 

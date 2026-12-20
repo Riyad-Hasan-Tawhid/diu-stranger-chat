@@ -133,9 +133,15 @@ function makeClient(name: string, deviceId = randomUUID()): Promise<TestClient> 
     },
     emitAck(event, payload) {
       if (event === EVENTS.MESSAGE) {
-        const message = payload && typeof payload === 'object' ? payload as { id?: string; text?: unknown } : {};
+        const message = payload && typeof payload === 'object'
+          ? payload as { id?: string; text?: unknown; replyToId?: string }
+          : {};
         return new Promise((resolve) =>
-          socket.emit(EVENTS.MESSAGE, { id: message.id || randomUUID(), text: message.text as string }, resolve)
+          socket.emit(EVENTS.MESSAGE, {
+            id: message.id || randomUUID(),
+            text: message.text as string,
+            ...(message.replyToId === undefined ? {} : { replyToId: message.replyToId }),
+          }, resolve)
         );
       }
       if (event === EVENTS.MESSAGE_UNSEND || event === EVENTS.GROUP_MESSAGE_UNSEND) {
@@ -145,7 +151,7 @@ function makeClient(name: string, deviceId = randomUUID()): Promise<TestClient> 
         return new Promise((resolve) => socket.emit(event, resolve));
       }
       if (event === EVENTS.GROUP_MESSAGE_SEND) {
-        return new Promise((resolve) => socket.emit(event, payload as { text: string }, resolve));
+        return new Promise((resolve) => socket.emit(event, payload as { text: string; replyToId?: string }, resolve));
       }
       return new Promise((resolve) => socket.emit(EVENTS.REPORT, payload as { reason: ReportReason; detail?: string; messageId?: string }, resolve));
     },
@@ -234,6 +240,38 @@ await test('messages are relayed both ways, sanitised and validated', async () =
   await disconnectAll();
 });
 
+await test('private replies use canonical same-room quote content', async () => {
+  const [a, b] = [await makeClient('a'), await makeClient('b')];
+  await pair(a, b);
+
+  const originalId = randomUUID();
+  const originalReceived = b.wait(EVENTS.MESSAGE);
+  assert((await a.emitAck(EVENTS.MESSAGE, { id: originalId, text: 'original message' })).ok, 'original message was rejected');
+  await originalReceived;
+
+  const replyReceived = a.wait(EVENTS.MESSAGE);
+  assert((await b.emitAck(EVENTS.MESSAGE, {
+    text: 'reply to partner',
+    replyToId: originalId,
+  })).ok, 'reply to partner message was rejected');
+  const partnerQuote = await replyReceived;
+  assert(partnerQuote.replyTo?.text === 'original message' && !partnerQuote.replyTo.senderIsAuthor, 'partner quote was not canonical');
+
+  const ownId = randomUUID();
+  const ownReceived = a.wait(EVENTS.MESSAGE);
+  assert((await b.emitAck(EVENTS.MESSAGE, { id: ownId, text: 'my original message' })).ok, 'second original message was rejected');
+  await ownReceived;
+  const ownReplyReceived = a.wait(EVENTS.MESSAGE);
+  assert((await b.emitAck(EVENTS.MESSAGE, {
+    text: 'reply to my message',
+    replyToId: ownId,
+  })).ok, 'reply to own message was rejected');
+  const ownQuote = await ownReplyReceived;
+  assert(ownQuote.replyTo?.text === 'my original message' && ownQuote.replyTo.senderIsAuthor, 'own-message quote was not canonical');
+
+  assert((await a.emitAck(EVENTS.MESSAGE, { text: 'unknown quote', replyToId: 'missing-reply-target' })).error === 'MESSAGE_NOT_FOUND', 'unknown reply target accepted');
+});
+
 await test('private messages can only be unsent by their sender and disappear for both users', async () => {
   const [a, b] = [await makeClient('a'), await makeClient('b')];
   await pair(a, b);
@@ -248,6 +286,7 @@ await test('private messages can only be unsent by their sender and disappear fo
   assert((await a.emitAck(EVENTS.MESSAGE_UNSEND, { id })).ok, 'sender could not unsend');
   assert((await unsentA).id === id && (await unsentB).id === id, 'unsend was not broadcast to both users');
   assert((await a.emitAck(EVENTS.MESSAGE, { id, text: 'replay old message' })).error === 'DUPLICATE_MESSAGE', 'unsent id was accepted again');
+  assert((await b.emitAck(EVENTS.MESSAGE, { text: 'reply to unsent', replyToId: id })).error === 'MESSAGE_NOT_FOUND', 'reply to unsent message was accepted');
 });
 
 await test('public group assigns unique IDs, broadcasts messages, and updates membership', async () => {
@@ -281,6 +320,17 @@ await test('public group assigns unique IDs, broadcasts messages, and updates me
   assert(delivered.every((message) => message.id === delivered[0].id && message.strangerId === idA && message.text === 'hello group'), 'group message payload was inconsistent');
   await sleep(100);
   assert(outsider.count(EVENTS.GROUP_MESSAGE) === outsiderMessages, 'non-participant received a group message');
+  const replyEvents = [a.wait(EVENTS.GROUP_MESSAGE), b.wait(EVENTS.GROUP_MESSAGE), c.wait(EVENTS.GROUP_MESSAGE)];
+  assert((await b.emitAck(EVENTS.GROUP_MESSAGE_SEND, {
+    text: 'reply in group',
+    replyToId: delivered[0].id,
+  })).ok, 'valid group reply was rejected');
+  const replies = await Promise.all(replyEvents);
+  assert(replies.every((reply) => reply.replyTo?.text === 'hello group' && reply.replyTo.strangerId === idA), 'group reply quote was not canonical or broadcast to all participants');
+  assert((await c.emitAck(EVENTS.GROUP_MESSAGE_SEND, {
+    text: 'reply to missing group message',
+    replyToId: 'missing-group-reply',
+  })).error === 'MESSAGE_NOT_FOUND', 'unknown group reply target accepted');
 
   const rosterAfterLeave = b.waitWhere(EVENTS.GROUP_PARTICIPANTS, ({ participants }) =>
     participants.length === 2 && !participants.some((person) => person.strangerId === idA)
@@ -356,6 +406,10 @@ await test('group messages validate, rate-limit, report, and enforce author-only
   const removedC = c.wait(EVENTS.GROUP_MESSAGE_UNSENT);
   assert((await a.emitAck(EVENTS.GROUP_MESSAGE_UNSEND, { id: message.id })).ok, 'group sender could not unsend');
   assert((await removedA).id === message.id && (await removedB).id === message.id && (await removedC).id === message.id, 'group unsend was not broadcast');
+  assert((await a.emitAck(EVENTS.GROUP_MESSAGE_SEND, {
+    text: 'reply to unsent group message',
+    replyToId: message.id,
+  })).error === 'MESSAGE_NOT_FOUND', 'reply to unsent group message accepted');
 
   const flood = await Promise.all(Array.from({ length: 12 }, (_, i) =>
     a.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: `group-flood-${i}` })

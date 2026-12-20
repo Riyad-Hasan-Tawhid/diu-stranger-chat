@@ -20,13 +20,13 @@ export default function Privacy() {
       </section>
       <section>
         <h2>What exists temporarily</h2>
-        <p>To deliver a message, the server must receive it and pass it on to your partner. The text exists in server memory only for that moment. We also hold a small amount of short-lived state in memory while you are connected:</p>
+        <p>To deliver messages and validate reply previews, the server temporarily holds recent message text in process memory: up to 500 messages per active private room and up to 500 group messages. Private-room text is cleared when that room ends; older group entries are evicted when the limit is reached. This content is not written to a database, disk or server logs, and all in-memory data is lost when the server restarts. We also hold a small amount of short-lived state in memory while you are connected:</p>
         <ul>
           <li>A connection id, whether you are idle, waiting or chatting, and who your current partner is.</li>
           <li>Rate-limit counters and a short list of one-way hashes of your recent messages, used only to spot copy-paste spam. The hashes cannot be turned back into text.</li>
           <li>A keyed one-way hash of your IP address and of a random anonymous device id stored in your browser. The raw values are not stored.</li>
         </ul>
-        <p>Connection-level state is removed when you disconnect. Room-specific state is removed when the conversation ends.</p>
+        <p>Connection-level state is removed when you disconnect. Private room text is removed when the conversation ends. The group quote cache is bounded and temporary; it is not shown as history to people who join later.</p>
       </section>
       <section>
         <h2>Limited security metadata</h2>

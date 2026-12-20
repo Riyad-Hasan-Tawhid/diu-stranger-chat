@@ -73,13 +73,13 @@ Node runs this on a single thread with no `await` inside, so two simultaneous re
 * **Disconnect**: removed from queue/room, partner notified, session deleted. A periodic sweep also removes orphan rooms, stale queue entries, searches older than 10 min and chats idle for 20 min.
 
 ### Message controls and public group chat
-* The message menu offers **Delete for Me** (local to that browser) and, for the author, **Unsend for Everyone** (server-authorized and broadcast to the chat).
+* The message menu offers **Reply**, **Delete for Me** (local to that browser) and, for the author, **Unsend for Everyone** (server-authorized and broadcast to the chat). On touch devices, swipe a message right to reply; the reply quote is shown in the message and above the composer while drafting.
 * `/group` is an opt-in room for 3–5 currently connected participants. Users may wait in the room before the third joins; the server rejects messages until then and prevents a sixth participant from joining. The server assigns temporary Stranger IDs and broadcasts membership changes and messages to active group members.
-* Message text is not retained. The server keeps bounded, temporary message-author metadata for group unsend/report authorization. Stranger IDs and this metadata reset when the server restarts; reconnecting participants receive a new ID.
+* No message history is available after refresh or when a conversation ends. To validate reply previews, the server holds up to 500 recent message texts in memory per active private room and 500 group messages total. Private-room text is cleared when that room ends; older group entries are evicted as the limit is reached, and all in-memory data resets when the server restarts. Message text is never written to a database or logs.
 * The notification sound preference is stored in the user's browser and applies to private and group incoming messages, not in the database.
 
 ### No chat history
-* Private and group messages are relayed to active sockets and forgotten. No model, collection, queue, cache or log ever receives message text.
+* Messages are not persisted to a database, queue, disk or log. The bounded in-memory quote cache above exists only to support replies; the browser does not restore conversation history after refresh.
 * Duplicate-spam detection keeps only a short SHA-1 prefix of recent messages for a few seconds.
 * Errors are logged without payloads. There is no history page and refresh loses the conversation.
 * The privacy page explains the limited temporary processing and security metadata honestly and does not claim absolute anonymity.

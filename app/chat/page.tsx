@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import type { MessageReply } from '@/lib/types';
 import { Navbar } from '@/components/Navbar';
 import { useChat } from '@/hooks/useChat';
 import { ChatHeader } from '@/components/chat/ChatHeader';
@@ -13,6 +14,7 @@ export default function ChatPage() {
   const chat = useChat();
   const { status, start, next, stop, send, report, flash } = chat;
   const [reporting, setReporting] = useState(false);
+  const [replyTo, setReplyTo] = useState<MessageReply | null>(null);
 
   // "Start Chatting" on the landing page links here with ?autostart=1.
   useEffect(() => {
@@ -22,6 +24,14 @@ export default function ChatPage() {
       window.history.replaceState(null, '', '/chat');
     }
   }, [start]);
+
+  useEffect(() => {
+    if (status !== 'connected') setReplyTo(null);
+  }, [status]);
+
+  useEffect(() => {
+    if (replyTo && !chat.messages.some((message) => message.id === replyTo.id)) setReplyTo(null);
+  }, [chat.messages, replyTo]);
 
   const inConversation = status === 'connected' || status === 'partner_left' || (status === 'reconnecting');
   const wasConnected = inConversation;
@@ -58,6 +68,7 @@ export default function ChatPage() {
             />
             <MessageList
               messages={chat.messages}
+              onReply={setReplyTo}
               onDeleteForMe={chat.deleteMessageForMe}
               onUnsendForEveryone={chat.unsendMessageForEveryone}
               footer={
@@ -71,7 +82,14 @@ export default function ChatPage() {
               }
             />
             {chat.partnerTyping && status === 'connected' && <TypingIndicator />}
-            <MessageInput disabled={status !== 'connected' || !chat.connected} onSend={send} onTyping={chat.notifyTyping} onBlur={chat.stopTyping} />
+            <MessageInput
+              disabled={status !== 'connected' || !chat.connected}
+              replyTo={replyTo}
+              onCancelReply={() => setReplyTo(null)}
+              onSend={send}
+              onTyping={chat.notifyTyping}
+              onBlur={chat.stopTyping}
+            />
           </>
         )}
       </main>

@@ -12,11 +12,19 @@ export type EndReason = 'stopped' | 'timeout' | 'connection_lost' | 'blocked' | 
 export type MessageState = 'sending' | 'sent' | 'seen' | 'failed';
 export type ReportReason = (typeof REPORT_REASONS)[number]['value'];
 
+export interface MessageReply {
+  id: string;
+  text: string;
+  from: 'me' | 'stranger';
+  strangerId?: string;
+}
+
 export interface ChatMessage {
   id: string;
   from: 'me' | 'stranger';
   text: string;
   ts: number;
+  replyTo?: MessageReply;
   strangerId?: string;
   system?: boolean;
   state?: MessageState;

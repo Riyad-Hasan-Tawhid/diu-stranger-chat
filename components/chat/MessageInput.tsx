@@ -2,18 +2,21 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import { LIMITS } from '@/lib/constants';
+import type { MessageReply } from '@/lib/types';
 import { SendIcon, SmileIcon } from './Icons';
 
 interface MessageInputProps {
   disabled: boolean;
-  onSend: (text: string) => boolean;
+  replyTo: MessageReply | null;
+  onCancelReply: () => void;
+  onSend: (text: string, replyTo?: MessageReply) => boolean;
   onTyping: () => void;
   onBlur: () => void;
 }
 
 const EMOJIS = ['😀', '😂', '🥹', '😍', '😎', '🤔', '😅', '🙃', '😭', '🥳', '👍', '🙏', '👋', '🔥', '❤️', '🎉', '😴', '🤝', '☕', '📚'];
 
-export function MessageInput({ disabled, onSend, onTyping, onBlur }: MessageInputProps) {
+export function MessageInput({ disabled, replyTo, onCancelReply, onSend, onTyping, onBlur }: MessageInputProps) {
   const [value, setValue] = useState('');
   const [showEmoji, setShowEmoji] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -27,8 +30,9 @@ export function MessageInput({ disabled, onSend, onTyping, onBlur }: MessageInpu
 
   const submit = () => {
     if (disabled || !value.trim()) return;
-    if (onSend(value)) {
+    if (onSend(value, replyTo ?? undefined)) {
       setValue('');
+      onCancelReply();
       requestAnimationFrame(resize);
     }
   };
@@ -46,6 +50,17 @@ export function MessageInput({ disabled, onSend, onTyping, onBlur }: MessageInpu
           {EMOJIS.map((e) => (
             <button key={e} type="button" onClick={() => insertEmoji(e)} className="rounded-lg p-1.5 text-xl hover:bg-slate-100 dark:hover:bg-white/10" aria-label={`Insert ${e}`}>{e}</button>
           ))}
+        </div>
+      )}
+      {replyTo && (
+        <div className="mb-2 flex items-center gap-2 rounded-xl border-l-2 border-brand-500 bg-slate-100/80 px-3 py-2 text-sm dark:bg-white/5" role="status" aria-label="Reply preview">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-brand-700 dark:text-brand-300">
+              Replying to {replyTo.from === 'me' ? 'you' : replyTo.strangerId || 'stranger'}
+            </p>
+            <p className="max-h-10 overflow-hidden whitespace-pre-wrap break-words text-xs text-slate-600 dark:text-slate-300">{replyTo.text}</p>
+          </div>
+          <button type="button" onClick={onCancelReply} className="shrink-0 rounded-full p-1 text-slate-500 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10" aria-label="Cancel reply" title="Cancel reply">×</button>
         </div>
       )}
       <div className="flex items-end gap-2">

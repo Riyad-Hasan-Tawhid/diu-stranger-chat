@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Navbar } from '@/components/Navbar';
 import { MessageInput } from '@/components/chat/MessageInput';
@@ -8,11 +8,20 @@ import { ReportModal } from '@/components/chat/ReportModal';
 import { ExitIcon, SoundOffIcon, SoundOnIcon } from '@/components/chat/Icons';
 import { useGroupChat } from '@/hooks/useGroupChat';
 import { GROUP_LIMITS } from '@/lib/constants';
-import type { ReportReason } from '@/lib/types';
+import type { MessageReply, ReportReason } from '@/lib/types';
 
 export default function GroupChatPage() {
   const group = useGroupChat();
   const [reportingMessageId, setReportingMessageId] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<MessageReply | null>(null);
+
+  useEffect(() => {
+    if (!group.joined) setReplyTo(null);
+  }, [group.joined]);
+
+  useEffect(() => {
+    if (replyTo && !group.messages.some((message) => message.id === replyTo.id)) setReplyTo(null);
+  }, [group.messages, replyTo]);
 
   const submitReport = (reason: ReportReason, detail: string) => (
     reportingMessageId ? group.reportMessage(reportingMessageId, reason, detail) : Promise.resolve({ ok: false })
@@ -76,11 +85,19 @@ export default function GroupChatPage() {
             <MessageList
               messages={group.messages}
               showSafetyNotice={false}
+              onReply={setReplyTo}
               onDeleteForMe={group.deleteMessageForMe}
               onUnsendForEveryone={group.unsendMessageForEveryone}
               onReport={setReportingMessageId}
             />
-            <MessageInput disabled={!group.connected || !group.canChat} onSend={group.send} onTyping={() => {}} onBlur={() => {}} />
+            <MessageInput
+              disabled={!group.connected || !group.canChat}
+              replyTo={replyTo}
+              onCancelReply={() => setReplyTo(null)}
+              onSend={group.send}
+              onTyping={() => {}}
+              onBlur={() => {}}
+            />
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">

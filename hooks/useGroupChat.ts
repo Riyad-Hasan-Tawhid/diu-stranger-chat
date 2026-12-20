@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSocket, requireSocket } from '@/lib/socketClient';
 import { EVENTS, ERROR_CODES, GROUP_LIMITS, LIMITS } from '@/lib/constants';
 import { useNotificationSound } from '@/hooks/useNotificationSound';
-import type { ChatMessage, ReportReason, ReportResult } from '@/lib/types';
+import type { ChatMessage, MessageReply, ReportReason, ReportResult } from '@/lib/types';
 
 const MAX_MESSAGES = 500;
 
@@ -72,13 +72,25 @@ export function useGroupChat() {
     const onParticipants = ({ participants: nextParticipants }: { participants: Array<{ strangerId: string }> }) => {
       setParticipants(nextParticipants);
     };
-    const onMessage = (message: { id: string; strangerId: string; text: string; ts: number }) => {
+    const onMessage = (message: {
+      id: string;
+      strangerId: string;
+      text: string;
+      ts: number;
+      replyTo?: { id: string; text: string; strangerId: string };
+    }) => {
       if (!wantsJoin.current) return;
       const mine = message.strangerId === strangerIdRef.current;
       if (!mine) playNotificationSound();
+      const replyTo: MessageReply | undefined = message.replyTo && {
+        id: message.replyTo.id,
+        text: message.replyTo.text,
+        from: message.replyTo.strangerId === strangerIdRef.current ? 'me' : 'stranger',
+        strangerId: message.replyTo.strangerId,
+      };
       setMessages((previous) => [
         ...previous,
-        { id: message.id, from: mine ? 'me' as const : 'stranger' as const, strangerId: message.strangerId, text: message.text, ts: message.ts, state: mine ? 'sent' as const : undefined },
+        { id: message.id, from: mine ? 'me' as const : 'stranger' as const, strangerId: message.strangerId, text: message.text, ts: message.ts, replyTo, state: mine ? 'sent' as const : undefined },
       ].slice(-MAX_MESSAGES));
     };
     const onSystem = (message: { id: string; text: string; ts: number }) => {
@@ -86,7 +98,11 @@ export function useGroupChat() {
       setMessages((previous) => [...previous, { ...message, from: 'stranger' as const, system: true }].slice(-MAX_MESSAGES));
     };
     const onMessageUnsent = ({ id }: { id: string }) => {
-      setMessages((previous) => previous.filter((message) => message.id !== id));
+      setMessages((previous) => previous
+        .filter((message) => message.id !== id)
+        .map((message) => message.replyTo?.id === id
+          ? { ...message, replyTo: { ...message.replyTo, text: 'Message unsent' } }
+          : message));
     };
 
     socket.on('connect', onConnect);
@@ -141,15 +157,16 @@ export function useGroupChat() {
     }
   }, []);
 
-  const send = useCallback((raw: string) => {
+  const send = useCallback((raw: string, replyTo?: MessageReply) => {
     const text = raw.trim();
     if (!text || !canChat || !requireSocket().connected) return false;
     if ([...text].length > LIMITS.MAX_MESSAGE_LENGTH) return false;
     const socket = requireSocket();
-    void socket.timeout(8000).emitWithAck(EVENTS.GROUP_MESSAGE_SEND, { text }).then((response) => {
+    void socket.timeout(8000).emitWithAck(EVENTS.GROUP_MESSAGE_SEND, { text, replyToId: replyTo?.id }).then((response) => {
       if (!response?.ok) {
         if (response?.error === ERROR_CODES.RATE_LIMITED) setNotice('You are sending messages too quickly.');
         else if (response?.error === ERROR_CODES.DUPLICATE_MESSAGE) setNotice('Please do not repeat the same message.');
+        else if (response?.error === ERROR_CODES.MESSAGE_NOT_FOUND) setNotice('The message you are replying to is no longer available.');
         else if (response?.error === ERROR_CODES.GROUP_NOT_READY) setNotice(`Group chat starts when at least ${GROUP_LIMITS.MIN_PARTICIPANTS} participants have joined.`);
         else setNotice('Message could not be sent.');
       }
@@ -158,7 +175,11 @@ export function useGroupChat() {
   }, [canChat]);
 
   const deleteMessageForMe = useCallback((id: string) => {
-    setMessages((previous) => previous.filter((message) => message.id !== id));
+    setMessages((previous) => previous
+      .filter((message) => message.id !== id)
+      .map((message) => message.replyTo?.id === id
+        ? { ...message, replyTo: { ...message.replyTo, text: 'Message deleted' } }
+        : message));
   }, []);
 
   const unsendMessageForEveryone = useCallback((id: string) => {
