@@ -27,4 +27,6 @@ export interface ChatRoom {
   id: string;
   members: [string, string];
   createdAt: number;
+  messageOwners: Map<string, string>;
+  unsentMessageIds: Set<string>;
 }

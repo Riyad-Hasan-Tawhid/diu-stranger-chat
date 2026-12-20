@@ -27,6 +27,7 @@ interface EventEntry {
 }
 interface EventWaiter {
   ev: string;
+  predicate?: (data: unknown) => boolean;
   resolve: (data: unknown) => void;
   reject: (error: Error) => void;
 }
@@ -36,14 +37,25 @@ interface TestClient {
   log: EventEntry[];
   count: (event: string) => number;
   wait: <E extends ServerEvent>(event: E, ms?: number) => Promise<ServerEventPayload<E>>;
-  emitAck: (event: typeof EVENTS.MESSAGE | typeof EVENTS.REPORT, payload: unknown) => Promise<{ ok: boolean; error?: string; ts?: number }>;
+  waitWhere: <E extends ServerEvent>(event: E, predicate: (data: ServerEventPayload<E>) => boolean, ms?: number) => Promise<ServerEventPayload<E>>;
+  emitAck: (
+    event: typeof EVENTS.MESSAGE
+      | typeof EVENTS.MESSAGE_UNSEND
+      | typeof EVENTS.REPORT
+      | typeof EVENTS.GROUP_JOIN
+      | typeof EVENTS.GROUP_LEAVE
+      | typeof EVENTS.GROUP_MESSAGE_SEND
+      | typeof EVENTS.GROUP_MESSAGE_UNSEND,
+    payload?: unknown
+  ) => Promise<{ ok: boolean; error?: string; ts?: number }>;
 }
 
 const { attachSocketServer } = await import('../socket/index.js');
-const { EVENTS, LIMITS } = await import('../lib/constants.js');
+const { EVENTS, GROUP_LIMITS, LIMITS } = await import('../lib/constants.js');
 const { sessionCount } = await import('../services/sessionManager.js');
 const { roomCount } = await import('../services/roomManager.js');
 const { matchingQueue } = await import('../services/matchingQueue.js');
+const { groupParticipantCount, groupMessageRecordCount } = await import('../services/groupChatService.js');
 
 const httpServer = createServer();
 const { close } = attachSocketServer(httpServer);
@@ -62,7 +74,7 @@ function makeClient(name: string, deviceId = randomUUID()): Promise<TestClient> 
     const entry: EventEntry = { ev, data, used: false };
     log.push(entry);
     for (const waiter of [...waiters]) {
-      if (waiter.ev === ev && !entry.used) {
+      if (waiter.ev === ev && !entry.used && (!waiter.predicate || waiter.predicate(data))) {
         entry.used = true;
         waiters.splice(waiters.indexOf(waiter), 1);
         waiter.resolve(data);
@@ -96,6 +108,29 @@ function makeClient(name: string, deviceId = randomUUID()): Promise<TestClient> 
         }, ms);
       });
     },
+    waitWhere<E extends ServerEvent>(ev: E, predicate: (data: ServerEventPayload<E>) => boolean, ms = 2000): Promise<ServerEventPayload<E>> {
+      const existing = log.find((entry) => entry.ev === ev && !entry.used && predicate(entry.data as ServerEventPayload<E>));
+      if (existing) {
+        existing.used = true;
+        return Promise.resolve(existing.data as ServerEventPayload<E>);
+      }
+      return new Promise<ServerEventPayload<E>>((resolve, reject) => {
+        const waiter: EventWaiter = {
+          ev,
+          predicate: (data) => predicate(data as ServerEventPayload<E>),
+          resolve: (data) => resolve(data as ServerEventPayload<E>),
+          reject,
+        };
+        waiters.push(waiter);
+        setTimeout(() => {
+          const index = waiters.indexOf(waiter);
+          if (index >= 0) {
+            waiters.splice(index, 1);
+            waiter.reject(new Error(`${name}: timeout waiting for ${ev}`));
+          }
+        }, ms);
+      });
+    },
     emitAck(event, payload) {
       if (event === EVENTS.MESSAGE) {
         const message = payload && typeof payload === 'object' ? payload as { id?: string; text?: unknown } : {};
@@ -103,7 +138,16 @@ function makeClient(name: string, deviceId = randomUUID()): Promise<TestClient> 
           socket.emit(EVENTS.MESSAGE, { id: message.id || randomUUID(), text: message.text as string }, resolve)
         );
       }
-      return new Promise((resolve) => socket.emit(EVENTS.REPORT, payload as { reason: ReportReason; detail?: string }, resolve));
+      if (event === EVENTS.MESSAGE_UNSEND || event === EVENTS.GROUP_MESSAGE_UNSEND) {
+        return new Promise((resolve) => socket.emit(event, payload as { id: string }, resolve));
+      }
+      if (event === EVENTS.GROUP_JOIN || event === EVENTS.GROUP_LEAVE) {
+        return new Promise((resolve) => socket.emit(event, resolve));
+      }
+      if (event === EVENTS.GROUP_MESSAGE_SEND) {
+        return new Promise((resolve) => socket.emit(event, payload as { text: string }, resolve));
+      }
+      return new Promise((resolve) => socket.emit(EVENTS.REPORT, payload as { reason: ReportReason; detail?: string; messageId?: string }, resolve));
     },
   };
   clients.push({ socket });
@@ -188,6 +232,159 @@ await test('messages are relayed both ways, sanitised and validated', async () =
   assert((await a.emitAck(EVENTS.MESSAGE, { text: { $ne: 1 } })).error === 'INVALID_MESSAGE', 'object accepted');
   assert((await a.emitAck(EVENTS.MESSAGE, { text: 'a'.repeat(LIMITS.MAX_MESSAGE_LENGTH) })).ok, 'max length rejected');
   await disconnectAll();
+});
+
+await test('private messages can only be unsent by their sender and disappear for both users', async () => {
+  const [a, b] = [await makeClient('a'), await makeClient('b')];
+  await pair(a, b);
+  const id = randomUUID();
+  const received = b.wait(EVENTS.MESSAGE);
+  assert((await a.emitAck(EVENTS.MESSAGE, { id, text: 'remove this message' })).ok, 'message not sent');
+  await received;
+
+  assert((await b.emitAck(EVENTS.MESSAGE_UNSEND, { id })).error === 'NOT_MESSAGE_AUTHOR', 'stranger unsent the other user message');
+  const unsentA = a.wait(EVENTS.MESSAGE_UNSENT);
+  const unsentB = b.wait(EVENTS.MESSAGE_UNSENT);
+  assert((await a.emitAck(EVENTS.MESSAGE_UNSEND, { id })).ok, 'sender could not unsend');
+  assert((await unsentA).id === id && (await unsentB).id === id, 'unsend was not broadcast to both users');
+  assert((await a.emitAck(EVENTS.MESSAGE, { id, text: 'replay old message' })).error === 'DUPLICATE_MESSAGE', 'unsent id was accepted again');
+});
+
+await test('public group assigns unique IDs, broadcasts messages, and updates membership', async () => {
+  const [a, b, c, outsider] = [await makeClient('a'), await makeClient('b'), await makeClient('c'), await makeClient('outsider')];
+  const joinedA = a.wait(EVENTS.GROUP_JOINED);
+  assert((await a.emitAck(EVENTS.GROUP_JOIN)).ok, 'first participant could not join');
+  const idA = (await joinedA).strangerId;
+  assert(/^S\d+$/.test(idA), `invalid Stranger ID: ${idA}`);
+
+  const joinedB = b.wait(EVENTS.GROUP_JOINED);
+  assert((await b.emitAck(EVENTS.GROUP_JOIN)).ok, 'second participant could not join');
+  const idB = (await joinedB).strangerId;
+  const joinedC = c.wait(EVENTS.GROUP_JOINED);
+  assert((await c.emitAck(EVENTS.GROUP_JOIN)).ok, 'third participant could not join');
+  const idC = (await joinedC).strangerId;
+  const roster = (await a.waitWhere(EVENTS.GROUP_PARTICIPANTS, ({ participants }) =>
+    participants.length === 3
+      && participants.some((person) => person.strangerId === idA)
+      && participants.some((person) => person.strangerId === idB)
+      && participants.some((person) => person.strangerId === idC)
+  )).participants;
+  assert(idA !== idB, 'active participants received duplicate IDs');
+  assert(roster.length === 3, 'participant roster was not updated');
+
+  const messageA = a.wait(EVENTS.GROUP_MESSAGE);
+  const messageB = b.wait(EVENTS.GROUP_MESSAGE);
+  const messageC = c.wait(EVENTS.GROUP_MESSAGE);
+  const outsiderMessages = outsider.count(EVENTS.GROUP_MESSAGE);
+  assert((await a.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: 'hello group' })).ok, 'group message was rejected');
+  const delivered = await Promise.all([messageA, messageB, messageC]);
+  assert(delivered.every((message) => message.id === delivered[0].id && message.strangerId === idA && message.text === 'hello group'), 'group message payload was inconsistent');
+  await sleep(100);
+  assert(outsider.count(EVENTS.GROUP_MESSAGE) === outsiderMessages, 'non-participant received a group message');
+
+  const rosterAfterLeave = b.waitWhere(EVENTS.GROUP_PARTICIPANTS, ({ participants }) =>
+    participants.length === 2 && !participants.some((person) => person.strangerId === idA)
+  );
+  const systemLeave = b.waitWhere(EVENTS.GROUP_SYSTEM, ({ text }) => text === `${idA} left the group`);
+  assert((await a.emitAck(EVENTS.GROUP_LEAVE)).ok, 'participant could not leave');
+  assert((await rosterAfterLeave).participants.length === 2, 'participant count did not decrease');
+  assert((await systemLeave).text === `${idA} left the group`, 'leave system message missing');
+  assert(groupParticipantCount() === 2, 'server retained a departed group participant');
+});
+
+await test('group requires three participants to send and rejects a sixth join', async () => {
+  const first = await makeClient('first');
+  const second = await makeClient('second');
+  for (const client of [first, second]) {
+    const joined = client.wait(EVENTS.GROUP_JOINED);
+    assert((await client.emitAck(EVENTS.GROUP_JOIN)).ok, 'waiting participant could not join');
+    await joined;
+  }
+  assert((await first.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: 'too early' })).error === 'GROUP_NOT_READY', 'two participants were allowed to chat');
+
+  const third = await makeClient('third');
+  const joinedThird = third.wait(EVENTS.GROUP_JOINED);
+  assert((await third.emitAck(EVENTS.GROUP_JOIN)).ok, 'third participant could not join');
+  await joinedThird;
+  const incoming = Promise.all([
+    first.wait(EVENTS.GROUP_MESSAGE),
+    second.wait(EVENTS.GROUP_MESSAGE),
+    third.wait(EVENTS.GROUP_MESSAGE),
+  ]);
+  assert((await first.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: 'chat is ready' })).ok, 'chat did not activate at three participants');
+  await incoming;
+
+  await disconnectAll();
+  const participants = await Promise.all(Array.from({ length: GROUP_LIMITS.MAX_PARTICIPANTS }, (_, i) => makeClient(`member-${i}`)));
+  for (const client of participants) {
+    const joined = client.wait(EVENTS.GROUP_JOINED);
+    assert((await client.emitAck(EVENTS.GROUP_JOIN)).ok, 'participant could not join before the capacity was full');
+    await joined;
+  }
+  assert(groupParticipantCount() === GROUP_LIMITS.MAX_PARTICIPANTS, 'group did not reach its maximum size');
+  const sixth = await makeClient('sixth');
+  assert((await sixth.emitAck(EVENTS.GROUP_JOIN)).error === 'GROUP_FULL', 'sixth participant was allowed to join');
+  assert(groupParticipantCount() === GROUP_LIMITS.MAX_PARTICIPANTS, 'full group exceeded its capacity');
+});
+
+await test('group messages validate, rate-limit, report, and enforce author-only unsend', async () => {
+  const [a, b, c] = [await makeClient('a'), await makeClient('b'), await makeClient('c')];
+  const joinedA = a.wait(EVENTS.GROUP_JOINED);
+  const joinedB = b.wait(EVENTS.GROUP_JOINED);
+  const joinedC = c.wait(EVENTS.GROUP_JOINED);
+  await Promise.all([a.emitAck(EVENTS.GROUP_JOIN), b.emitAck(EVENTS.GROUP_JOIN), c.emitAck(EVENTS.GROUP_JOIN)]);
+  const idA = (await joinedA).strangerId;
+  await joinedB;
+  await joinedC;
+
+  assert((await a.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: '   ' })).error === 'INVALID_MESSAGE', 'empty group message accepted');
+  assert((await a.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: 'x'.repeat(LIMITS.MAX_MESSAGE_LENGTH + 1) })).error === 'MESSAGE_TOO_LONG', 'oversized group message accepted');
+
+  const messageA = a.wait(EVENTS.GROUP_MESSAGE);
+  const messageB = b.wait(EVENTS.GROUP_MESSAGE);
+  const messageC = c.wait(EVENTS.GROUP_MESSAGE);
+  assert((await a.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: 'reportable group message' })).ok, 'valid group message rejected');
+  const message = await messageA;
+  await messageB;
+  await messageC;
+  assert(message.strangerId === idA, 'server did not use assigned Stranger ID');
+  assert((await b.emitAck(EVENTS.REPORT, { reason: 'spam', messageId: message.id })).ok, 'group message report failed');
+
+  assert((await b.emitAck(EVENTS.GROUP_MESSAGE_UNSEND, { id: message.id })).error === 'NOT_MESSAGE_AUTHOR', 'another participant unsent a group message');
+  const removedA = a.wait(EVENTS.GROUP_MESSAGE_UNSENT);
+  const removedB = b.wait(EVENTS.GROUP_MESSAGE_UNSENT);
+  const removedC = c.wait(EVENTS.GROUP_MESSAGE_UNSENT);
+  assert((await a.emitAck(EVENTS.GROUP_MESSAGE_UNSEND, { id: message.id })).ok, 'group sender could not unsend');
+  assert((await removedA).id === message.id && (await removedB).id === message.id && (await removedC).id === message.id, 'group unsend was not broadcast');
+
+  const flood = await Promise.all(Array.from({ length: 12 }, (_, i) =>
+    a.emitAck(EVENTS.GROUP_MESSAGE_SEND, { text: `group-flood-${i}` })
+  ));
+  assert(flood.some((result) => result.error === 'RATE_LIMITED'), 'group messages were not rate-limited');
+});
+
+await test('group disconnect removes the participant and assigns a fresh ID on rejoin', async () => {
+  const deviceId = randomUUID();
+  const a = await makeClient('a', deviceId);
+  const b = await makeClient('b');
+  const joinedA = a.wait(EVENTS.GROUP_JOINED);
+  const joinedB = b.wait(EVENTS.GROUP_JOINED);
+  await Promise.all([a.emitAck(EVENTS.GROUP_JOIN), b.emitAck(EVENTS.GROUP_JOIN)]);
+  const firstId = (await joinedA).strangerId;
+  await joinedB;
+
+  const roster = b.waitWhere(EVENTS.GROUP_PARTICIPANTS, ({ participants }) =>
+    participants.length === 1 && !participants.some((person) => person.strangerId === firstId)
+  );
+  const left = b.waitWhere(EVENTS.GROUP_SYSTEM, ({ text }) => text === `${firstId} left the group`);
+  a.socket.disconnect();
+  assert((await roster).participants.length === 1, 'disconnect did not update group participants');
+  assert((await left).text === `${firstId} left the group`, 'disconnect leave message missing');
+
+  const reconnected = await makeClient('a-reconnected', deviceId);
+  const rejoined = reconnected.wait(EVENTS.GROUP_JOINED);
+  assert((await reconnected.emitAck(EVENTS.GROUP_JOIN)).ok, 'reconnected client could not join');
+  assert((await rejoined).strangerId !== firstId, 'temporary ID was reused after reconnect');
 });
 
 await test('messages outside a chat are rejected', async () => {
@@ -369,7 +566,8 @@ await test('online counter reflects new connections and disconnects immediately'
 
 await test('no state leaks after everything disconnects', async () => {
   await sleep(200);
-  assert(sessionCount() === 0 && roomCount() === 0 && matchingQueue.size() === 0, 'leaked state');
+  assert(sessionCount() === 0 && roomCount() === 0 && matchingQueue.size() === 0 && groupParticipantCount() === 0, 'leaked state');
+  assert(groupMessageRecordCount() <= 500, 'group message metadata exceeded its bounded cache');
 });
 
 await close();

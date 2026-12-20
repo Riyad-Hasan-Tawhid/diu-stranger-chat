@@ -18,7 +18,7 @@ npm run dev               # http://localhost:3000   (custom server: Next + Socke
 Open the site in two different browsers (or one normal + one private window) and press **Start Chatting** in both.
 
 ```bash
-npm test                  # 17 backend integration tests with real socket.io-client connections
+npm test                  # backend integration tests with real socket.io-client connections
 npm run typecheck         # strict TypeScript check
 npm run build && npm start   # production
 ```
@@ -35,7 +35,7 @@ server.ts  ── http server ──┬─ Next.js request handler (pages, /heal
                                   ▼
                          services/  (in-memory state machine)
                          sessionManager · matchingQueue · matcher · roomManager
-                         chatService · abuseService · blockService · reportService · cleanup
+                         groupChatService · chatService · abuseService · blockService · reportService · cleanup
                                   │ optional
                                   ▼
                          MongoDB: reports, temporary blocks, settings   (NO messages)
@@ -43,9 +43,9 @@ server.ts  ── http server ──┬─ Next.js request handler (pages, /heal
 
 | Folder | Purpose |
 |---|---|
-| `app/` | Pages: landing, `/chat`, `/privacy`, `/safety`, `/terms` |
+| `app/` | Pages: landing, `/chat`, `/group`, `/privacy`, `/safety`, `/terms` |
 | `components/`, `components/chat/` | UI components |
-| `hooks/` | `useChat` (client state machine), `useOnlineCount`, `useTheme` |
+| `hooks/` | `useChat` and `useGroupChat` (client state), `useOnlineCount`, `useTheme` |
 | `lib/` | Shared constants/events, socket client, DB connection |
 | `server/` | Environment config |
 | `socket/` | Socket.IO bootstrap, guard (rate limit + errors), event handlers |
@@ -72,8 +72,14 @@ Node runs this on a single thread with no `await` inside, so two simultaneous re
 * **Stop**: leave room and queue, partner notified, requester gets `chat:stopped` (ended screen with Start Again).
 * **Disconnect**: removed from queue/room, partner notified, session deleted. A periodic sweep also removes orphan rooms, stale queue entries, searches older than 10 min and chats idle for 20 min.
 
+### Message controls and public group chat
+* The message menu offers **Delete for Me** (local to that browser) and, for the author, **Unsend for Everyone** (server-authorized and broadcast to the chat).
+* `/group` is an opt-in room for 3–5 currently connected participants. Users may wait in the room before the third joins; the server rejects messages until then and prevents a sixth participant from joining. The server assigns temporary Stranger IDs and broadcasts membership changes and messages to active group members.
+* Message text is not retained. The server keeps bounded, temporary message-author metadata for group unsend/report authorization. Stranger IDs and this metadata reset when the server restarts; reconnecting participants receive a new ID.
+* The notification sound preference is stored in the user's browser and applies to private and group incoming messages, not in the database.
+
 ### No chat history
-* Messages are relayed with `socket.to(room).emit(...)` and forgotten. No model, collection, queue, cache or log ever receives message text.
+* Private and group messages are relayed to active sockets and forgotten. No model, collection, queue, cache or log ever receives message text.
 * Duplicate-spam detection keeps only a short SHA-1 prefix of recent messages for a few seconds.
 * Errors are logged without payloads. There is no history page and refresh loses the conversation.
 * The privacy page explains the limited temporary processing and security metadata honestly and does not claim absolute anonymity.
@@ -149,4 +155,6 @@ One Node process comfortably handles thousands of sockets. To run several instan
 5. End Chat → ended screen → Start Again.
 6. Close one tab mid-chat → the other is notified.
 7. Report from the ⋮ menu; refresh → no history.
-8. Mobile width and dark mode.
+8. Join `/group` in multiple browsers; verify messages stay disabled until three participants join and a sixth cannot join, then send/unsend messages and verify participant updates on leave.
+9. Delete a message for yourself and verify the other participant still sees it; unsend your own message and verify it disappears for both.
+10. Check the notification-sound toggle and mobile width/dark mode.

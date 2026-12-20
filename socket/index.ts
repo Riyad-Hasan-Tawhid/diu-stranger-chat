@@ -15,6 +15,8 @@ import { registerTypingHandlers } from './handlers/typingHandlers.js';
 import { registerSeenHandlers } from './handlers/seenHandlers.js';
 import { registerReportHandlers } from './handlers/reportHandlers.js';
 import { registerDisconnectHandlers } from './handlers/disconnectHandlers.js';
+import { registerGroupChatHandlers } from './handlers/groupChatHandlers.js';
+import { getGroupParticipants } from '../services/groupChatService.js';
 import { log } from '../utils/logger.js';
 import type { ChatServer, ChatSocket, ClientToServerEvents, ServerToClientEvents, SocketData } from '../lib/socketTypes.js';
 
@@ -72,6 +74,7 @@ export function attachSocketServer(httpServer: HttpServer): { io: ChatServer; cl
 
     broadcastOnline(io);
     socket.emit(EVENTS.CONFIG, getPublicConfig());
+    socket.emit(EVENTS.GROUP_PARTICIPANTS, { participants: getGroupParticipants() });
     const b = isBlocked(session.identityKeys);
     if (b.blocked) socket.emit(EVENTS.BLOCKED, { until: b.until, reason: 'blocked' });
 
@@ -80,6 +83,7 @@ export function attachSocketServer(httpServer: HttpServer): { io: ChatServer; cl
     registerTypingHandlers(io, socket);
     registerSeenHandlers(io, socket);
     registerReportHandlers(io, socket);
+    registerGroupChatHandlers(io, socket);
     registerDisconnectHandlers(io, socket);
   });
 

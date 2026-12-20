@@ -27,6 +27,18 @@ export interface TypingPayload {
 export interface ReportPayload {
   reason: ReportReason;
   detail?: string;
+  messageId?: string;
+}
+
+export interface GroupParticipant {
+  strangerId: string;
+}
+
+export interface GroupMessagePayload {
+  id: string;
+  strangerId: string;
+  text: string;
+  ts: number;
 }
 
 export interface ServerToClientEvents {
@@ -37,10 +49,16 @@ export interface ServerToClientEvents {
   'chat:blocked': (payload: { until: number; reason: string }) => void;
   'chat:error': (payload: { code: string; retryAfterMs?: number }) => void;
   'chat:message': (payload: { id: string; text: string; ts: number }) => void;
+  'chat:message-unsent': (payload: { id: string }) => void;
   'chat:seen': (payload: { id: string }) => void;
   'chat:typing': (payload: TypingPayload) => void;
   'stats:online': (payload: { count: number }) => void;
   'app:config': (payload: PublicConfig) => void;
+  'group:joined': (payload: { strangerId: string }) => void;
+  'group:participants': (payload: { participants: GroupParticipant[] }) => void;
+  'group:system': (payload: { id: string; text: string; ts: number }) => void;
+  'group:message': (payload: GroupMessagePayload) => void;
+  'group:message-unsent': (payload: { id: string }) => void;
 }
 
 export interface ClientToServerEvents {
@@ -48,9 +66,14 @@ export interface ClientToServerEvents {
   'chat:next': (ack?: (response: ActionAck) => void) => void;
   'chat:stop': (ack?: (response: ActionAck) => void) => void;
   'chat:message': (payload: MessagePayload, ack?: (response: MessageAck) => void) => void;
+  'chat:message-unsend': (payload: { id: string }, ack?: (response: ActionAck) => void) => void;
   'chat:seen': (payload: { id: string }) => void;
   'chat:typing': (payload: TypingPayload, ack?: (response: ActionAck) => void) => void;
   'chat:report': (payload: ReportPayload, ack?: (response: ReportResult) => void) => void;
+  'group:join': (ack?: (response: ActionAck) => void) => void;
+  'group:leave': (ack?: (response: ActionAck) => void) => void;
+  'group:message-send': (payload: { text: string }, ack?: (response: MessageAck) => void) => void;
+  'group:message-unsend': (payload: { id: string }, ack?: (response: ActionAck) => void) => void;
 }
 
 export interface SocketData {

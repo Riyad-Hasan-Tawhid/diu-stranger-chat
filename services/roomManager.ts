@@ -12,7 +12,13 @@ const rooms = new Map<string, ChatRoom>();
 
 export function createRoom(io: ChatServer, a: ChatSession, b: ChatSession): ChatRoom {
   const id = randomUUID();
-  rooms.set(id, { id, members: [a.id, b.id], createdAt: Date.now() });
+  rooms.set(id, {
+    id,
+    members: [a.id, b.id],
+    createdAt: Date.now(),
+    messageOwners: new Map(),
+    unsentMessageIds: new Set(),
+  });
 
   for (const [self, other] of [[a, b], [b, a]]) {
     self.state = 'chatting';

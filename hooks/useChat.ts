@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSocket, requireSocket } from '@/lib/socketClient';
 import { EVENTS, ERROR_CODES, LIMITS } from '@/lib/constants';
+import { useNotificationSound } from '@/hooks/useNotificationSound';
 import type { ChatMessage, ChatStatus, EndReason, Notice, PublicConfig, ReportReason, ReportResult } from '@/lib/types';
 
 const MAX_MESSAGES = 500;
@@ -15,7 +16,6 @@ type SearchEvent = typeof EVENTS.FIND | typeof EVENTS.NEXT;
  */
 export function useChat() {
   const [status, setStatusState] = useState<ChatStatus>('idle');
-  const [notificationSoundEnabled, setNotificationSoundEnabled] = useState(true);
   const [endReason, setEndReason] = useState<EndReason>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -34,9 +34,6 @@ export function useChat() {
   const typingSent = useRef(false);
   const lastTypingEmit = useRef(0);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const notificationSoundEnabledRef = useRef(true);
-  const notificationAudioRef = useRef<HTMLAudioElement | null>(null);
-  const audioErrorReported = useRef(false);
 
   const setStatus = useCallback((s: ChatStatus) => {
     statusRef.current = s;
@@ -49,52 +46,11 @@ export function useChat() {
     noticeTimer.current = setTimeout(() => setNotice(null), 4000);
   }, []);
 
-  useEffect(() => {
-    try {
-      const savedPreference = localStorage.getItem('dsc_notification_sound');
-      if (savedPreference === 'true' || savedPreference === 'false') {
-        const enabled = savedPreference === 'true';
-        notificationSoundEnabledRef.current = enabled;
-        setNotificationSoundEnabled(enabled);
-      }
-    } catch {
-      flash('Could not load your notification sound preference.', 'warn');
-    }
-
-    const audio = new Audio('/message-notification.mp3');
-    audio.preload = 'auto';
-    notificationAudioRef.current = audio;
-    audio.load();
-
-    const unlockAudio = () => {
-      document.removeEventListener('pointerdown', unlockAudio);
-      document.removeEventListener('keydown', unlockAudio);
-      audio.muted = true;
-      const playback = audio.play();
-      if (playback) {
-        void playback.then(() => {
-          audio.pause();
-          audio.currentTime = 0;
-          audio.muted = false;
-        }).catch(() => {
-          audio.muted = false;
-        });
-      } else {
-        audio.pause();
-        audio.currentTime = 0;
-        audio.muted = false;
-      }
-    };
-    document.addEventListener('pointerdown', unlockAudio);
-    document.addEventListener('keydown', unlockAudio);
-
-    return () => {
-      document.removeEventListener('pointerdown', unlockAudio);
-      document.removeEventListener('keydown', unlockAudio);
-      audio.pause();
-      notificationAudioRef.current = null;
-    };
-  }, [flash]);
+  const {
+    enabled: notificationSoundEnabled,
+    toggle: toggleNotificationSound,
+    play: playNotificationSound,
+  } = useNotificationSound((message) => flash(message, 'warn'));
 
   const resetConversation = useCallback(() => {
     setMessages([]);
@@ -154,21 +110,16 @@ export function useChat() {
     };
     const onMessage = (m: { id: string; text: string; ts: number }) => {
       if (statusRef.current !== 'connected') return;
-      if (notificationSoundEnabledRef.current && notificationAudioRef.current) {
-        const audio = notificationAudioRef.current;
-        audio.currentTime = 0;
-        void audio.play().catch(() => {
-          if (!audioErrorReported.current) {
-            audioErrorReported.current = true;
-            flash('Notification sound could not be played. Check your browser audio settings.', 'warn');
-          }
-        });
-      }
+      playNotificationSound();
       clearTimeout(partnerTypingTimer.current);
       setPartnerTyping(false);
       setMessages((prev) => [...prev, { id: m.id, from: 'stranger' as const, text: m.text, ts: m.ts }].slice(-MAX_MESSAGES));
       pendingSeenIds.current.add(m.id);
       requestAnimationFrame(markVisibleMessagesSeen);
+    };
+    const onMessageUnsent = ({ id }: { id: string }) => {
+      pendingSeenIds.current.delete(id);
+      setMessages((prev) => prev.filter((message) => message.id !== id));
     };
     const onSeen = ({ id }: { id: string }) => {
       setMessages((prev) => prev.map((message) =>
@@ -209,6 +160,7 @@ export function useChat() {
     socket.on(EVENTS.SEARCHING, onSearching);
     socket.on(EVENTS.MATCHED, onMatched);
     socket.on(EVENTS.MESSAGE, onMessage);
+    socket.on(EVENTS.MESSAGE_UNSENT, onMessageUnsent);
     socket.on(EVENTS.SEEN, onSeen);
     socket.on(EVENTS.TYPING, onTyping);
     socket.on(EVENTS.PARTNER_LEFT, onPartnerLeft);
@@ -227,6 +179,7 @@ export function useChat() {
       socket.off(EVENTS.SEARCHING, onSearching);
       socket.off(EVENTS.MATCHED, onMatched);
       socket.off(EVENTS.MESSAGE, onMessage);
+      socket.off(EVENTS.MESSAGE_UNSENT, onMessageUnsent);
       socket.off(EVENTS.SEEN, onSeen);
       socket.off(EVENTS.TYPING, onTyping);
       socket.off(EVENTS.PARTNER_LEFT, onPartnerLeft);
@@ -246,7 +199,7 @@ export function useChat() {
       if (partnerTypingTimer.current) clearTimeout(partnerTypingTimer.current);
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
     };
-  }, [flash, resetConversation, setStatus]);
+  }, [flash, playNotificationSound, resetConversation, setStatus]);
 
   const begin = useCallback(
     (event: SearchEvent) => {
@@ -275,17 +228,6 @@ export function useChat() {
     setStatus('ended');
     setPartnerTyping(false);
   }, [setStatus]);
-
-  const toggleNotificationSound = useCallback(() => {
-    const enabled = !notificationSoundEnabledRef.current;
-    notificationSoundEnabledRef.current = enabled;
-    setNotificationSoundEnabled(enabled);
-    try {
-      localStorage.setItem('dsc_notification_sound', String(enabled));
-    } catch {
-      flash('Could not save your notification sound preference.', 'warn');
-    }
-  }, [flash]);
 
   const setTypingOff = useCallback(() => {
     if (typingOffTimer.current) clearTimeout(typingOffTimer.current);
@@ -340,6 +282,17 @@ export function useChat() {
     [flash, setTypingOff]
   );
 
+  const deleteMessageForMe = useCallback((id: string) => {
+    setMessages((prev) => prev.filter((message) => message.id !== id));
+  }, []);
+
+  const unsendMessageForEveryone = useCallback((id: string) => {
+    const socket = requireSocket();
+    void socket.timeout(8000).emitWithAck(EVENTS.MESSAGE_UNSEND, { id }).then((res) => {
+      if (!res?.ok) flash('Message could not be unsent.', 'warn');
+    }).catch(() => flash('Message could not be unsent.', 'warn'));
+  }, [flash]);
+
   const report = useCallback((reason: ReportReason, detail: string): Promise<ReportResult> => {
     const socket = requireSocket();
     return socket.timeout(8000).emitWithAck(EVENTS.REPORT, { reason, detail }).catch(() => ({ ok: false }));
@@ -362,6 +315,8 @@ export function useChat() {
     next,
     stop,
     send,
+    deleteMessageForMe,
+    unsendMessageForEveryone,
     notifyTyping,
     stopTyping: setTypingOff,
     report,

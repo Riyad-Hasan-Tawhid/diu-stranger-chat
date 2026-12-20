@@ -26,7 +26,7 @@ export default function Privacy() {
           <li>Rate-limit counters and a short list of one-way hashes of your recent messages, used only to spot copy-paste spam. The hashes cannot be turned back into text.</li>
           <li>A keyed one-way hash of your IP address and of a random anonymous device id stored in your browser. The raw values are not stored.</li>
         </ul>
-        <p>This state is destroyed when the conversation ends or you disconnect.</p>
+        <p>Connection-level state is removed when you disconnect. Room-specific state is removed when the conversation ends.</p>
       </section>
       <section>
         <h2>Limited security metadata</h2>
@@ -42,7 +42,7 @@ export default function Privacy() {
       </section>
       <section>
         <h2>Cookies and local storage</h2>
-        <p>We use no tracking cookies. Your browser keeps two small items locally: your light/dark preference and a random anonymous device id used for abuse prevention. You can clear them at any time in your browser settings.</p>
+        <p>We use no tracking cookies. Your browser keeps your light/dark preference, notification sound preference, and a random anonymous device id used for abuse prevention. You can clear them at any time in your browser settings.</p>
       </section>
       <section>
         <h2>Age</h2>

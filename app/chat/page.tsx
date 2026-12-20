@@ -58,6 +58,8 @@ export default function ChatPage() {
             />
             <MessageList
               messages={chat.messages}
+              onDeleteForMe={chat.deleteMessageForMe}
+              onUnsendForEveryone={chat.unsendMessageForEveryone}
               footer={
                 status === 'partner_left' && (
                   <div className="mx-auto mt-4 max-w-xs rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center dark:border-white/10 dark:bg-white/5">

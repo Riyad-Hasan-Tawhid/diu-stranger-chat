@@ -17,6 +17,8 @@ export interface ChatMessage {
   from: 'me' | 'stranger';
   text: string;
   ts: number;
+  strangerId?: string;
+  system?: boolean;
   state?: MessageState;
 }
 
