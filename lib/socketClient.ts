@@ -27,14 +27,20 @@ export function getSocket() {
     const url = process.env.NEXT_PUBLIC_SOCKET_URL || undefined;
     socket = io(url, {
       autoConnect: false,
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       reconnection: true,
-      reconnectionDelay: 500,
-      reconnectionDelayMax: 4000,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 10_000,
+      timeout: 20_000,
       auth: { deviceId: getDeviceId() },
     }) as ClientSocket;
   }
   return socket;
+}
+
+export function connectSocket(client: ClientSocket): void {
+  if (!client.connected && !client.active) client.connect();
 }
 
 export function requireSocket(): ClientSocket {

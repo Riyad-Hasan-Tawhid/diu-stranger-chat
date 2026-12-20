@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getSocket, requireSocket } from '@/lib/socketClient';
+import { connectSocket, getSocket, requireSocket } from '@/lib/socketClient';
 import { EVENTS, ERROR_CODES, LIMITS } from '@/lib/constants';
 import { useNotificationSound } from '@/hooks/useNotificationSound';
 import type { ChatMessage, ChatStatus, EndReason, MessageReply, Notice, PublicConfig, ReportReason, ReportResult } from '@/lib/types';
@@ -80,6 +80,8 @@ export function useChat() {
       resumeFrom.current = null;
       if (prev === 'searching') {
         socket.emit(EVENTS.FIND); // we were only searching: just search again
+      } else if (socket.recovered && (prev === 'connected' || prev === 'partner_reconnecting')) {
+        setStatus(prev);
       } else if (prev === 'connected' || prev === 'partner_left') {
         setEndReason('connection_lost'); // the old room is gone for good
         setStatus('ended');
@@ -89,7 +91,7 @@ export function useChat() {
       setConnected(false);
       setPartnerTyping(false);
       const s = statusRef.current;
-      if (s === 'searching' || s === 'connected' || s === 'partner_left') {
+      if (s === 'searching' || s === 'connected' || s === 'partner_left' || s === 'partner_reconnecting') {
         resumeFrom.current = s;
         if (reason === 'io server disconnect') {
           resumeFrom.current = null;
@@ -145,6 +147,11 @@ export function useChat() {
       setPartnerTyping(false);
       setStatus('partner_left');
     };
+    const onPartnerReconnecting = () => {
+      setPartnerTyping(false);
+      setStatus('partner_reconnecting');
+    };
+    const onPartnerRestored = () => setStatus('connected');
     const onStopped = ({ reason }: { reason: 'stopped' | 'timeout' }) => {
       setEndReason(reason || 'stopped');
       setStatus('ended');
@@ -173,6 +180,8 @@ export function useChat() {
     socket.on(EVENTS.SEEN, onSeen);
     socket.on(EVENTS.TYPING, onTyping);
     socket.on(EVENTS.PARTNER_LEFT, onPartnerLeft);
+    socket.on(EVENTS.PARTNER_RECONNECTING, onPartnerReconnecting);
+    socket.on(EVENTS.PARTNER_RESTORED, onPartnerRestored);
     socket.on(EVENTS.STOPPED, onStopped);
     socket.on(EVENTS.BLOCKED, onBlocked);
     socket.on(EVENTS.ERROR, onError);
@@ -180,7 +189,7 @@ export function useChat() {
     socket.on(EVENTS.CONFIG, onConfig);
     document.addEventListener('visibilitychange', markVisibleMessagesSeen);
     setConnected(socket.connected);
-    if (!socket.connected) socket.connect();
+    connectSocket(socket);
 
     return () => {
       socket.off('connect', onConnect);
@@ -192,6 +201,8 @@ export function useChat() {
       socket.off(EVENTS.SEEN, onSeen);
       socket.off(EVENTS.TYPING, onTyping);
       socket.off(EVENTS.PARTNER_LEFT, onPartnerLeft);
+      socket.off(EVENTS.PARTNER_RECONNECTING, onPartnerReconnecting);
+      socket.off(EVENTS.PARTNER_RESTORED, onPartnerRestored);
       socket.off(EVENTS.STOPPED, onStopped);
       socket.off(EVENTS.BLOCKED, onBlocked);
       socket.off(EVENTS.ERROR, onError);
@@ -199,7 +210,7 @@ export function useChat() {
       socket.off(EVENTS.CONFIG, onConfig);
       document.removeEventListener('visibilitychange', markVisibleMessagesSeen);
       // Leaving the page ends any active search/chat.
-      if (socket.connected && ['searching', 'connected', 'partner_left'].includes(statusRef.current)) {
+      if (socket.connected && ['searching', 'connected', 'partner_left', 'partner_reconnecting'].includes(statusRef.current)) {
         socket.emit(EVENTS.STOP);
       }
       pendingStart.current = false;
@@ -220,7 +231,7 @@ export function useChat() {
       if (socket.connected) socket.emit(event);
       else {
         pendingStart.current = true;
-        socket.connect();
+        connectSocket(socket);
       }
     },
     [resetConversation, setStatus]

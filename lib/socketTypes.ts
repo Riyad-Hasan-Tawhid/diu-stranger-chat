@@ -57,6 +57,8 @@ export interface ServerToClientEvents {
   'chat:searching': (payload: Record<string, never>) => void;
   'chat:matched': (payload: { at: number }) => void;
   'chat:partner-left': (payload: { reason: string }) => void;
+  'chat:partner-reconnecting': () => void;
+  'chat:partner-restored': () => void;
   'chat:stopped': (payload: { reason: 'stopped' | 'timeout' }) => void;
   'chat:blocked': (payload: { until: number; reason: string }) => void;
   'chat:error': (payload: { code: string; retryAfterMs?: number }) => void;

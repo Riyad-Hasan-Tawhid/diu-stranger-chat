@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { getSocket } from '@/lib/socketClient';
+import { connectSocket, getSocket } from '@/lib/socketClient';
 import { EVENTS } from '@/lib/constants';
 
 /** Live online counter for the landing page. */
@@ -11,7 +11,7 @@ export function useOnlineCount() {
     if (!socket) return undefined;
     const onOnline = ({ count: onlineCount }: { count: number }) => setCount(onlineCount);
     socket.on(EVENTS.ONLINE, onOnline);
-    if (!socket.connected) socket.connect();
+    connectSocket(socket);
     return () => {
       socket.off(EVENTS.ONLINE, onOnline);
     };

@@ -5,10 +5,10 @@ import type { ChatSession } from './types.js';
 /**
  * In-memory registry of connected sessions (one per socket).
  * State machine: idle -> waiting -> chatting -> idle
- * Everything here is ephemeral and removed on disconnect.
+ * Everything here is ephemeral and removed after the recovery grace period.
  */
 const sessions = new Map<string, ChatSession>();
-const connectionsPerIp = new Map();
+const connectionsPerIp = new Map<string, number>();
 
 const L = config.limits;
 
@@ -25,6 +25,7 @@ export function createSession({ socketId, ipHash, onlineKey, identityKeys }: Cre
     ipHash,
     onlineKey,
     identityKeys, // hashed device id / ip used for blocking
+    connected: true,
     state: 'idle', // 'idle' | 'waiting' | 'chatting'
     roomId: null,
     partnerId: null,
@@ -46,6 +47,28 @@ export function createSession({ socketId, ipHash, onlineKey, identityKeys }: Cre
   };
   sessions.set(socketId, session);
   connectionsPerIp.set(ipHash, (connectionsPerIp.get(ipHash) || 0) + 1);
+  return session;
+}
+
+export function resumeSession(socketId: string, ipHash: string, onlineKey: string, identityKeys: string[]): ChatSession | undefined {
+  const session = sessions.get(socketId);
+  if (!session || session.connected) return undefined;
+  if (session.ipHash !== ipHash) {
+    const previousCount = (connectionsPerIp.get(session.ipHash) || 1) - 1;
+    if (previousCount <= 0) connectionsPerIp.delete(session.ipHash);
+    else connectionsPerIp.set(session.ipHash, previousCount);
+    connectionsPerIp.set(ipHash, (connectionsPerIp.get(ipHash) || 0) + 1);
+  }
+  session.ipHash = ipHash;
+  session.onlineKey = onlineKey;
+  session.identityKeys = identityKeys;
+  session.connected = true;
+  return session;
+}
+
+export function suspendSession(socketId: string): ChatSession | undefined {
+  const session = sessions.get(socketId);
+  if (session) session.connected = false;
   return session;
 }
 
@@ -72,7 +95,9 @@ export function sessionCount() {
 }
 
 export function onlineCount(): number {
-  return new Set([...sessions.values()].map((session) => session.onlineKey)).size;
+  return new Set([...sessions.values()]
+    .filter((session) => session.connected)
+    .map((session) => session.onlineKey)).size;
 }
 
 export function allSessions(): IterableIterator<ChatSession> {

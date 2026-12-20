@@ -7,6 +7,7 @@ Object.assign(process.env, {
   SWEEP_INTERVAL_MS: '200',
   REPORT_BLOCK_THRESHOLD: '3',
   IP_HASH_SECRET: 'test-secret-test-secret-test-secret',
+  SOCKET_RECOVERY_GRACE_MS: '500',
 });
 
 import { createServer } from 'node:http';
@@ -65,8 +66,19 @@ if (!address || typeof address === 'string') throw new Error('Test server did no
 const url = `http://127.0.0.1:${(address as AddressInfo).port}`;
 
 const clients: Array<{ socket: TestSocket }> = [];
-function makeClient(name: string, deviceId = randomUUID()): Promise<TestClient> {
-  const socket = ioc(url, { transports: ['websocket'], auth: { deviceId }, reconnection: false }) as TestSocket;
+function makeClient(
+  name: string,
+  deviceId = randomUUID(),
+  options: { transports?: Array<'polling' | 'websocket'>; reconnection?: boolean } = {}
+): Promise<TestClient> {
+  const socket = ioc(url, {
+    transports: options.transports || ['polling', 'websocket'],
+    auth: { deviceId },
+    reconnection: options.reconnection || false,
+    reconnectionDelay: 20,
+    reconnectionDelayMax: 50,
+    timeout: 2000,
+  }) as TestSocket;
   const log: EventEntry[] = [];
   const waiters: EventWaiter[] = [];
   socket.onAny((ev, ...args: unknown[]) => {
@@ -187,10 +199,21 @@ async function pair(a: Pick<TestClient, 'socket' | 'wait'>, b: Pick<TestClient, 
 async function disconnectAll(): Promise<void> {
   for (const c of clients) c.socket.disconnect();
   clients.length = 0;
-  await sleep(150);
+  await sleep(900);
 }
 
 console.log('DIU Stranger Chat integration tests');
+
+await test('Socket.IO allows same-origin polling and rejects an unlisted origin', async () => {
+  const sameOrigin = await fetch(`${url}/socket.io/?EIO=4&transport=polling&t=${randomUUID()}`, {
+    headers: { Origin: url },
+  });
+  assert(sameOrigin.status === 200, `same-origin handshake returned ${sameOrigin.status}`);
+  const otherOrigin = await fetch(`${url}/socket.io/?EIO=4&transport=polling&t=${randomUUID()}`, {
+    headers: { Origin: 'https://unlisted.example' },
+  });
+  assert(otherOrigin.status === 403, `unlisted origin returned ${otherOrigin.status}`);
+});
 
 await test('lone user waits and is never matched with themselves', async () => {
   const a = await makeClient('a');
@@ -506,10 +529,45 @@ await test('Stop: leaves room and queue, partner notified, user idle', async () 
   await disconnectAll();
 });
 
-await test('Disconnect notifies partner and cleans up', async () => {
+await test('temporary network loss restores a private room and missed chat state', async () => {
+  const a = await makeClient('a', randomUUID(), { reconnection: true });
+  const b = await makeClient('b');
+  await pair(a, b);
+  const originalSocketId = a.socket.id;
+  const partnerReconnecting = b.wait(EVENTS.PARTNER_RECONNECTING);
+  const onlineDuringDisconnect = b.waitWhere(EVENTS.ONLINE, (event) => event.count === 1);
+  const partnerRestored = b.wait(EVENTS.PARTNER_RESTORED);
+  const onlineAfterReconnect = b.waitWhere(EVENTS.ONLINE, (event) => event.count === 2);
+  const reconnect = new Promise<boolean>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('client did not reconnect')), 2000);
+    a.socket.once('connect', () => {
+      clearTimeout(timer);
+      resolve(a.socket.recovered);
+    });
+  });
+
+  a.socket.io.engine.close();
+
+  await partnerReconnecting;
+  assert((await onlineDuringDisconnect).count === 1, 'offline client remained in the online count');
+  assert(await reconnect, 'Socket.IO did not recover the existing connection');
+  await partnerRestored;
+  assert((await onlineAfterReconnect).count === 2, 'reconnected client was not counted online');
+  assert(a.socket.id === originalSocketId, 'recovery created a duplicate socket session');
+  assert(roomCount() === 1, 'private room was not retained across recovery');
+
+  const received = b.wait(EVENTS.MESSAGE);
+  const ack = await a.emitAck(EVENTS.MESSAGE, { text: 'message after recovery' });
+  assert(ack.ok, 'restored session could not send a message');
+  assert((await received).text === 'message after recovery', 'restored room did not deliver messages');
+});
+
+await test('Disconnect keeps private state briefly, then notifies partner and cleans up', async () => {
   const [a, b] = [await makeClient('a'), await makeClient('b')];
   await pair(a, b);
-  a.socket.disconnect();
+  a.socket.io.engine.close();
+  await b.wait(EVENTS.PARTNER_RECONNECTING);
+  assert(roomCount() === 1, 'private room was not retained during the recovery grace period');
   assert((await b.wait(EVENTS.PARTNER_LEFT)).reason === 'disconnected');
   assert(roomCount() === 0, 'room remains');
   await disconnectAll();
@@ -609,10 +667,10 @@ await test('online counter reflects new connections and disconnects immediately'
   const onFirstTabLeave = a.wait(EVENTS.ONLINE);
   tabOne.socket.disconnect();
   assert((await onFirstTabLeave).count === 3, 'device count dropped while another tab remained connected');
-  const onDeviceLeave = a.wait(EVENTS.ONLINE);
+  const onDeviceLeave = a.waitWhere(EVENTS.ONLINE, (event) => event.count === 2);
   tabTwo.socket.disconnect();
   assert((await onDeviceLeave).count === 2, 'disconnect did not remove the device from online count');
-  const onLeave = a.wait(EVENTS.ONLINE);
+  const onLeave = a.waitWhere(EVENTS.ONLINE, (event) => event.count === 1);
   b.socket.disconnect();
   assert((await onLeave).count === 1, 'disconnect did not immediately update online count');
   await disconnectAll();

@@ -67,6 +67,7 @@ export const config = {
   sessions: {
     queueTimeoutMs: num(process.env.QUEUE_TIMEOUT_MS, 10 * 60_000),
     chatIdleTimeoutMs: num(process.env.CHAT_IDLE_TIMEOUT_MS, 20 * 60_000),
+    socketRecoveryGraceMs: num(process.env.SOCKET_RECOVERY_GRACE_MS, 60_000),
   },
 
   abuse: {

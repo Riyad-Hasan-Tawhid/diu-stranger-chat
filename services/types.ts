@@ -8,6 +8,7 @@ export interface ChatSession {
   ipHash: string;
   onlineKey: string;
   identityKeys: string[];
+  connected: boolean;
   state: SessionState;
   roomId: string | null;
   partnerId: string | null;

@@ -5,6 +5,7 @@ export type ChatStatus =
   | 'searching'
   | 'connected'
   | 'partner_left'
+  | 'partner_reconnecting'
   | 'reconnecting'
   | 'ended';
 

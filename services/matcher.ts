@@ -18,6 +18,7 @@ import type { ChatServer } from '../lib/socketTypes.js';
  */
 
 function compatible(a: ChatSession, b: ChatSession): boolean {
+  if (!a.connected || !b.connected) return false;
   if (a.id === b.id) return false; // never match with yourself
   if (a.state !== 'waiting' || b.state !== 'waiting') return false;
   if (!config.matching.allowSameIpMatch && a.ipHash === b.ipHash) return false;
@@ -44,6 +45,7 @@ function pickRandomCandidate(session: ChatSession): ChatSession | null {
 
 /** Put a session into the queue (idempotent) and try to pair it immediately. */
 export function enqueueAndMatch(io: ChatServer, session: ChatSession): ChatSession | null {
+  if (!session.connected) return null;
   if (session.state === 'chatting') return null;
   if (session.state !== 'waiting') {
     session.state = 'waiting';
@@ -54,7 +56,7 @@ export function enqueueAndMatch(io: ChatServer, session: ChatSession): ChatSessi
 }
 
 export function tryMatch(io: ChatServer, session: ChatSession): ChatSession | null {
-  if (session.state !== 'waiting' || !matchingQueue.has(session.id)) return null;
+  if (!session.connected || session.state !== 'waiting' || !matchingQueue.has(session.id)) return null;
   const partner = pickRandomCandidate(session);
   if (!partner) return null;
 
@@ -84,6 +86,6 @@ export function sweepQueue(io: ChatServer): void {
 
 export function waitingCount() {
   let n = 0;
-  for (const s of allSessions()) if (s.state === 'waiting') n += 1;
+  for (const s of allSessions()) if (s.connected && s.state === 'waiting') n += 1;
   return n;
 }

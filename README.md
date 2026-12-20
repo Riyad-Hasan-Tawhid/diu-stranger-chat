@@ -57,7 +57,7 @@ server.ts  ── http server ──┬─ Next.js request handler (pages, /heal
 ### Session state machine
 `idle → waiting → chatting → idle`. Only the server changes it.
 
-The live online counter uses connected anonymous device IDs, so multiple tabs in the same browser count once and remain online until the last tab disconnects. It is an estimate of active browsers, not verified unique people.
+The live online counter uses connected anonymous device IDs, so multiple tabs in the same browser count once and remain online until the last tab disconnects. Temporarily disconnected sockets are excluded immediately. It is an estimate of active browsers, not verified unique people.
 
 ### Random matching algorithm
 1. `chat:find` / `chat:next` → server validates (rate limit, block list, maintenance) and moves the session to `waiting`, adding it to the queue (a `Map`, so adding twice is harmless).
@@ -70,7 +70,9 @@ Node runs this on a single thread with no `await` inside, so two simultaneous re
 ### Next / Stop / disconnect
 * **Next**: destroy the room, partner gets `chat:partner-left` and becomes `idle` (they choose to search again), requester is queued again.
 * **Stop**: leave room and queue, partner notified, requester gets `chat:stopped` (ended screen with Start Again).
-* **Disconnect**: removed from queue/room, partner notified, session deleted. A periodic sweep also removes orphan rooms, stale queue entries, searches older than 10 min and chats idle for 20 min.
+* **Temporary network loss**: Socket.IO starts with HTTP long-polling and upgrades to WebSocket when available. It reconnects with backoff; for up to 60 seconds the in-memory private room can be recovered, and the partner sees a reconnecting status. Disconnected users are removed from online counts and group membership immediately. If recovery does not happen, the private room is closed and the partner is notified.
+* **Server restart or recovery expiry**: in-memory sessions cannot survive a process restart. The private chat ends clearly; an opted-in group client rejoins when its socket returns. No previous private session or chat history is claimed as restored.
+* A periodic sweep also removes orphan rooms, stale queue entries, searches older than 10 min and chats idle for 20 min.
 
 ### Message controls and public group chat
 * The message menu offers **Reply**, **Delete for Me** (local to that browser) and, for the author, **Unsend for Everyone** (server-authorized and broadcast to the chat). On touch devices, swipe a message right to reply; the reply quote is shown in the message and above the composer while drafting.
@@ -83,6 +85,11 @@ Node runs this on a single thread with no `await` inside, so two simultaneous re
 * Duplicate-spam detection keeps only a short SHA-1 prefix of recent messages for a few seconds.
 * Errors are logged without payloads. There is no history page and refresh loses the conversation.
 * The privacy page explains the limited temporary processing and security metadata honestly and does not claim absolute anonymity.
+
+### Socket.IO deployment
+The browser uses the site origin unless `NEXT_PUBLIC_SOCKET_URL` is explicitly set. Keep it empty for the Render single-service deployment. If the socket is hosted on another origin, set that exact origin in `ALLOWED_ORIGINS` as well. With an empty allow-list, browser socket requests are restricted to the same origin; clients without an `Origin` header are still accepted.
+
+Connection-state recovery is in-memory and works only while the same Node process remains alive. A process restart, redeploy, or multi-instance deployment cannot restore in-memory matching/group state; multiple instances require sticky transport routing plus a shared Socket.IO adapter and shared application state.
 
 ### Safety and abuse prevention
 * Server-side validation for every event; the room is taken from server state, never from the client.

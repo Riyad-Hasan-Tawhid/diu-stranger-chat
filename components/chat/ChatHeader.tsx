@@ -26,8 +26,11 @@ export function ChatHeader({ status, connected, online, onNext, onStop, onReport
   }, []);
 
   const left = status === 'partner_left';
-  const label = status === 'reconnecting' || !connected ? 'Reconnecting…' : left ? 'Disconnected' : 'Connected';
-  const dot = status === 'reconnecting' || !connected ? 'bg-amber-400' : left ? 'bg-slate-400' : 'bg-emerald-500';
+  const reconnecting = status === 'reconnecting' || status === 'partner_reconnecting' || !connected;
+  const label = reconnecting
+    ? status === 'partner_reconnecting' ? 'Stranger reconnecting…' : 'Reconnecting…'
+    : left ? 'Disconnected' : 'Connected';
+  const dot = reconnecting ? 'bg-amber-400' : left ? 'bg-slate-400' : 'bg-emerald-500';
 
   return (
     <div className="flex items-center gap-3 border-b border-slate-200/70 px-3 py-2.5 dark:border-white/10 sm:px-4">

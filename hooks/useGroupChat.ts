@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getSocket, requireSocket } from '@/lib/socketClient';
+import { connectSocket, getSocket, requireSocket } from '@/lib/socketClient';
 import { EVENTS, ERROR_CODES, GROUP_LIMITS, LIMITS } from '@/lib/constants';
 import { useNotificationSound } from '@/hooks/useNotificationSound';
 import type { ChatMessage, MessageReply, ReportReason, ReportResult } from '@/lib/types';
@@ -21,6 +21,7 @@ export function useGroupChat() {
     play: playNotificationSound,
   } = useNotificationSound(setNotice);
   const wantsJoin = useRef(false);
+  const disconnected = useRef(false);
   const strangerIdRef = useRef<string | null>(null);
   const canChat = joined && participants.length >= GROUP_LIMITS.MIN_PARTICIPANTS;
   const groupFull = participants.length >= GROUP_LIMITS.MAX_PARTICIPANTS;
@@ -50,16 +51,20 @@ export function useGroupChat() {
 
     const onConnect = () => {
       setConnected(true);
+      if (disconnected.current && !socket.recovered) {
+        setMessages([]);
+        strangerIdRef.current = null;
+      }
+      disconnected.current = false;
       joinOnSocket(socket);
     };
     const onDisconnect = () => {
+      disconnected.current = true;
       setConnected(false);
       setJoining(wantsJoin.current);
       setJoined(false);
       setStrangerId(null);
-      strangerIdRef.current = null;
       setParticipants([]);
-      setMessages([]);
     };
     const onJoined = ({ strangerId: assignedId }: { strangerId: string }) => {
       if (!wantsJoin.current) return;
@@ -113,7 +118,7 @@ export function useGroupChat() {
     socket.on(EVENTS.GROUP_SYSTEM, onSystem);
     socket.on(EVENTS.GROUP_MESSAGE_UNSENT, onMessageUnsent);
     setConnected(socket.connected);
-    if (!socket.connected) socket.connect();
+    connectSocket(socket);
 
     return () => {
       socket.off('connect', onConnect);
@@ -137,7 +142,7 @@ export function useGroupChat() {
     if (socket.connected) joinOnSocket(socket);
     else {
       setJoining(true);
-      socket.connect();
+      connectSocket(socket);
     }
   }, [joinOnSocket]);
 

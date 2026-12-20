@@ -4,7 +4,7 @@ import { config } from '../server/config.js';
 import { EVENTS } from '../lib/constants.js';
 import { hashIdentifier } from '../utils/hash.js';
 import { sanitizeDeviceId } from '../utils/validators.js';
-import { createSession, ipConnectionCount } from '../services/sessionManager.js';
+import { createSession, getSession, ipConnectionCount } from '../services/sessionManager.js';
 import { isBlocked } from '../services/blockService.js';
 import { broadcastOnline, startStatsBroadcast } from '../services/statsService.js';
 import { getPublicConfig } from '../services/settingsService.js';
@@ -14,7 +14,7 @@ import { registerMessageHandlers } from './handlers/messageHandlers.js';
 import { registerTypingHandlers } from './handlers/typingHandlers.js';
 import { registerSeenHandlers } from './handlers/seenHandlers.js';
 import { registerReportHandlers } from './handlers/reportHandlers.js';
-import { registerDisconnectHandlers } from './handlers/disconnectHandlers.js';
+import { registerDisconnectHandlers, restoreDisconnectedSession } from './handlers/disconnectHandlers.js';
 import { registerGroupChatHandlers } from './handlers/groupChatHandlers.js';
 import { getGroupParticipants } from '../services/groupChatService.js';
 import { log } from '../utils/logger.js';
@@ -34,20 +34,36 @@ export function attachSocketServer(httpServer: HttpServer): { io: ChatServer; cl
     maxHttpBufferSize: config.limits.maxPayloadBytes,
     pingInterval: 20_000,
     pingTimeout: 20_000,
+    connectionStateRecovery: {
+      maxDisconnectionDuration: config.sessions.socketRecoveryGraceMs,
+      skipMiddlewares: false,
+    },
     serveClient: false,
     cors: config.allowedOrigins.length ? { origin: config.allowedOrigins, methods: ['GET', 'POST'] } : undefined,
     allowRequest: (req, cb) => {
-      if (!config.allowedOrigins.length) return cb(null, true);
       const origin = req.headers.origin;
-      // Non-browser clients have no Origin header; browsers must be on the allow-list.
-      cb(null, !origin || config.allowedOrigins.includes(origin));
+      if (!origin) return cb(null, true);
+      if (config.allowedOrigins.length) return cb(null, config.allowedOrigins.includes(origin));
+
+      const host = req.headers.host;
+      const forwardedProto = req.headers['x-forwarded-proto'];
+      const protocol = typeof forwardedProto === 'string' ? forwardedProto.split(',')[0].trim() : '';
+      cb(null, !!host && (
+        origin === `${protocol}://${host}`
+        || origin === `https://${host}`
+        || origin === `http://${host}`
+      ));
     },
+  });
+  io.engine.on('connection_error', (error) => {
+    log.warn('socket.handshake_error', { code: error.code, message: error.message });
   });
 
   // Connection admission: per-IP cap. (Blocked users may connect but cannot match.)
   io.use((socket, next) => {
     const ipHash = hashIdentifier(clientIp(socket));
-    if (ipConnectionCount(ipHash) >= config.limits.maxConnectionsPerIp) {
+    const recovering = getSession(socket.id)?.connected === false;
+    if (!recovering && ipConnectionCount(ipHash) >= config.limits.maxConnectionsPerIp) {
       return next(new Error('too_many_connections'));
     }
     const deviceId = sanitizeDeviceId(socket.handshake.auth?.deviceId);
@@ -65,7 +81,7 @@ export function attachSocketServer(httpServer: HttpServer): { io: ChatServer; cl
       socket.disconnect(true);
       return;
     }
-    const session = createSession({
+    const session = restoreDisconnectedSession(io, socket) || createSession({
       socketId: socket.id,
       ipHash,
       onlineKey,
@@ -73,6 +89,10 @@ export function attachSocketServer(httpServer: HttpServer): { io: ChatServer; cl
     });
 
     broadcastOnline(io);
+    log.info('socket.connected', { transport: socket.conn.transport.name, recovered: socket.recovered });
+    socket.conn.on('upgrade', (transport) => {
+      log.info('socket.transport_upgraded', { transport: transport.name });
+    });
     socket.emit(EVENTS.CONFIG, getPublicConfig());
     socket.emit(EVENTS.GROUP_PARTICIPANTS, { participants: getGroupParticipants() });
     const b = isBlocked(session.identityKeys);

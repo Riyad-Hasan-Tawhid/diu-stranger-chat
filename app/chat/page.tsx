@@ -33,7 +33,8 @@ export default function ChatPage() {
     if (replyTo && !chat.messages.some((message) => message.id === replyTo.id)) setReplyTo(null);
   }, [chat.messages, replyTo]);
 
-  const inConversation = status === 'connected' || status === 'partner_left' || (status === 'reconnecting');
+  const inConversation = status === 'connected' || status === 'partner_left'
+    || status === 'partner_reconnecting' || status === 'reconnecting';
   const wasConnected = inConversation;
   const banner = chat.appConfig.maintenance
     ? 'Maintenance mode: new chats are paused.'

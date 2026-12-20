@@ -20,6 +20,8 @@ export const EVENTS = {
   SEARCHING: 'chat:searching',
   MATCHED: 'chat:matched',
   PARTNER_LEFT: 'chat:partner-left',
+  PARTNER_RECONNECTING: 'chat:partner-reconnecting',
+  PARTNER_RESTORED: 'chat:partner-restored',
   STOPPED: 'chat:stopped',
   MESSAGE_UNSENT: 'chat:message-unsent',
   BLOCKED: 'chat:blocked',
