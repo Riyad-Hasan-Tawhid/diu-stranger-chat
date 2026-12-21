@@ -70,7 +70,7 @@ Node runs this on a single thread with no `await` inside, so two simultaneous re
 ### Next / Stop / disconnect
 * **Next**: destroy the room, partner gets `chat:partner-left` and becomes `idle` (they choose to search again), requester is queued again.
 * **Stop**: leave room and queue, partner notified, requester gets `chat:stopped` (ended screen with Start Again).
-* **Temporary network loss**: Socket.IO starts with HTTP long-polling and upgrades to WebSocket when available. It reconnects with backoff; for up to 60 seconds the in-memory private room can be recovered, and the partner sees a reconnecting status. Disconnected users are removed from online counts and group membership immediately. If recovery does not happen, the private room is closed and the partner is notified.
+* **Temporary network loss**: Socket.IO starts with HTTP long-polling and upgrades to WebSocket when available. It reconnects with backoff and retries when the browser returns online or to the foreground; for up to 5 minutes the in-memory private room can be recovered, and the partner sees a reconnecting status. Disconnected users are removed from online counts and group membership immediately. If recovery does not happen, the private room is closed and the partner is notified.
 * **Server restart or recovery expiry**: in-memory sessions cannot survive a process restart. The private chat ends clearly; an opted-in group client rejoins when its socket returns. No previous private session or chat history is claimed as restored.
 * A periodic sweep also removes orphan rooms, stale queue entries, searches older than 10 min and chats idle for 20 min.
 

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectSocket, getSocket, requireSocket } from '@/lib/socketClient';
 import { EVENTS, ERROR_CODES, GROUP_LIMITS, LIMITS } from '@/lib/constants';
 import { useNotificationSound } from '@/hooks/useNotificationSound';
-import type { ChatMessage, MessageReply, ReportReason, ReportResult } from '@/lib/types';
+import type { ChatMessage, MessageReply } from '@/lib/types';
 
 const MAX_MESSAGES = 500;
 
@@ -194,10 +194,6 @@ export function useGroupChat() {
     }).catch(() => setNotice('Message could not be unsent.'));
   }, []);
 
-  const reportMessage = useCallback((messageId: string, reason: ReportReason, detail: string): Promise<ReportResult> => {
-    return requireSocket().timeout(8000).emitWithAck(EVENTS.REPORT, { messageId, reason, detail }).catch(() => ({ ok: false }));
-  }, []);
-
   return {
     connected,
     joined,
@@ -215,6 +211,5 @@ export function useGroupChat() {
     send,
     deleteMessageForMe,
     unsendMessageForEveryone,
-    reportMessage,
   };
 }

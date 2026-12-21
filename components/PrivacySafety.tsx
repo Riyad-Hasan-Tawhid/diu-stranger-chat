@@ -9,7 +9,7 @@ const privacy = [
 ];
 const safety = [
   'Never share your name, phone number, address or passwords.',
-  'Use Report if someone is abusive. Repeated reports lead to a temporary block.',
+  'Leave any chat that makes you uncomfortable.',
   'Press Next or End Chat at any time. You never have to reply.',
   'Spam and flooding are rate-limited automatically.',
 ];

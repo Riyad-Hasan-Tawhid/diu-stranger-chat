@@ -13,7 +13,6 @@ interface BubbleProps {
   onReply?: (reply: MessageReply) => void;
   onDeleteForMe?: (id: string) => void;
   onUnsendForEveryone?: (id: string) => void;
-  onReport?: (id: string) => void;
 }
 
 function replyAuthor(reply: MessageReply) {
@@ -29,7 +28,7 @@ function ReplyQuote({ reply, mine }: { reply: MessageReply; mine: boolean }) {
   );
 }
 
-function Bubble({ m, onReply, onDeleteForMe, onUnsendForEveryone, onReport }: BubbleProps) {
+function Bubble({ m, onReply, onDeleteForMe, onUnsendForEveryone }: BubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
@@ -109,7 +108,7 @@ function Bubble({ m, onReply, onDeleteForMe, onUnsendForEveryone, onReport }: Bu
             ? 'rounded-br-md bg-brand-500 text-white'
             : 'rounded-bl-md bg-slate-100 text-slate-900 dark:bg-white/10 dark:text-slate-100'
         } ${m.state === 'failed' ? 'opacity-60 ring-2 ring-rose-400' : ''} ${onDeleteForMe ? 'pr-10' : ''}`}>
-          {(onReply || onDeleteForMe || onUnsendForEveryone || onReport) && (
+          {(onReply || onDeleteForMe || onUnsendForEveryone) && (
             <button
               type="button"
               className="absolute right-1 top-1 rounded-lg p-1 text-current/70 hover:bg-black/5 hover:text-current focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 dark:hover:bg-white/10"
@@ -167,16 +166,6 @@ function Bubble({ m, onReply, onDeleteForMe, onUnsendForEveryone, onReport }: Bu
                   Delete for Me
                 </button>
               )}
-              {!mine && onReport && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="block w-full rounded-lg px-3 py-2 text-left text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                  onClick={() => { setMenuOpen(false); onReport(m.id); }}
-                >
-                  Report stranger
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -192,10 +181,9 @@ interface MessageListProps {
   onReply?: (reply: MessageReply) => void;
   onDeleteForMe?: (id: string) => void;
   onUnsendForEveryone?: (id: string) => void;
-  onReport?: (id: string) => void;
 }
 
-export function MessageList({ messages, footer, showSafetyNotice = true, onReply, onDeleteForMe, onUnsendForEveryone, onReport }: MessageListProps) {
+export function MessageList({ messages, footer, showSafetyNotice = true, onReply, onDeleteForMe, onUnsendForEveryone }: MessageListProps) {
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -210,7 +198,7 @@ export function MessageList({ messages, footer, showSafetyNotice = true, onReply
         </div>
       )}
       {messages.map((m) => (
-        <Bubble key={m.id} m={m} onReply={onReply} onDeleteForMe={onDeleteForMe} onUnsendForEveryone={onUnsendForEveryone} onReport={onReport} />
+        <Bubble key={m.id} m={m} onReply={onReply} onDeleteForMe={onDeleteForMe} onUnsendForEveryone={onUnsendForEveryone} />
       ))}
       {footer}
       <div ref={endRef} />

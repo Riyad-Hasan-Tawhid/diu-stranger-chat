@@ -1,6 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { DotsIcon, ExitIcon, FlagIcon, SkipIcon, SoundOffIcon, SoundOnIcon } from './Icons';
+import { ExitIcon, SkipIcon, SoundOffIcon, SoundOnIcon } from './Icons';
 import type { ChatStatus } from '@/lib/types';
 
 interface ChatHeaderProps {
@@ -9,22 +8,11 @@ interface ChatHeaderProps {
   online: number | null;
   onNext: () => void;
   onStop: () => void;
-  onReport: () => void;
   notificationSoundEnabled: boolean;
   onToggleNotificationSound: () => void;
 }
 
-export function ChatHeader({ status, connected, online, onNext, onStop, onReport, notificationSoundEnabled, onToggleNotificationSound }: ChatHeaderProps) {
-  const [menu, setMenu] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (e.target instanceof Node && ref.current && !ref.current.contains(e.target)) setMenu(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, []);
-
+export function ChatHeader({ status, connected, online, onNext, onStop, notificationSoundEnabled, onToggleNotificationSound }: ChatHeaderProps) {
   const left = status === 'partner_left';
   const reconnecting = status === 'reconnecting' || status === 'partner_reconnecting' || !connected;
   const label = reconnecting
@@ -55,16 +43,6 @@ export function ChatHeader({ status, connected, online, onNext, onStop, onReport
       >
         {notificationSoundEnabled ? <SoundOnIcon /> : <SoundOffIcon />}
       </button>
-      <div className="relative" ref={ref}>
-        <button className="btn btn-ghost !p-2.5" aria-label="More options" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><DotsIcon /></button>
-        {menu && (
-          <div className="absolute right-0 top-full z-20 mt-2 w-48 animate-pop rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-white/10 dark:bg-[#1a1626]">
-            <button className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10" onClick={() => { setMenu(false); onReport(); }}>
-              <FlagIcon /> Report stranger
-            </button>
-          </div>
-        )}
-      </div>
     </div>
   );
 }

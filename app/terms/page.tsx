@@ -15,7 +15,7 @@ export default function Terms() {
       </section>
       <section>
         <h2>Moderation</h2>
-        <p>We may temporarily or permanently restrict access to anyone who breaks the rules, floods the service or abuses the report feature.</p>
+        <p>We may temporarily or permanently restrict access to anyone who breaks the rules or floods the service.</p>
       </section>
       <section>
         <h2>Independence</h2>

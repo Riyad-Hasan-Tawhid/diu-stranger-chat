@@ -4,15 +4,13 @@ import Link from 'next/link';
 import { Navbar } from '@/components/Navbar';
 import { MessageInput } from '@/components/chat/MessageInput';
 import { MessageList } from '@/components/chat/MessageList';
-import { ReportModal } from '@/components/chat/ReportModal';
 import { ExitIcon, SoundOffIcon, SoundOnIcon } from '@/components/chat/Icons';
 import { useGroupChat } from '@/hooks/useGroupChat';
 import { GROUP_LIMITS } from '@/lib/constants';
-import type { MessageReply, ReportReason } from '@/lib/types';
+import type { MessageReply } from '@/lib/types';
 
 export default function GroupChatPage() {
   const group = useGroupChat();
-  const [reportingMessageId, setReportingMessageId] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<MessageReply | null>(null);
 
   useEffect(() => {
@@ -22,10 +20,6 @@ export default function GroupChatPage() {
   useEffect(() => {
     if (replyTo && !group.messages.some((message) => message.id === replyTo.id)) setReplyTo(null);
   }, [group.messages, replyTo]);
-
-  const submitReport = (reason: ReportReason, detail: string) => (
-    reportingMessageId ? group.reportMessage(reportingMessageId, reason, detail) : Promise.resolve({ ok: false })
-  );
 
   return (
     <div className="flex h-dvh flex-col">
@@ -88,7 +82,6 @@ export default function GroupChatPage() {
               onReply={setReplyTo}
               onDeleteForMe={group.deleteMessageForMe}
               onUnsendForEveryone={group.unsendMessageForEveryone}
-              onReport={setReportingMessageId}
             />
             <MessageInput
               disabled={!group.connected || !group.canChat}
@@ -103,7 +96,7 @@ export default function GroupChatPage() {
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <h2 className="text-2xl font-extrabold tracking-tight">Join the conversation</h2>
             <p className="mt-2 max-w-sm text-sm text-slate-600 dark:text-slate-300">
-              Messages are shared with everyone in this group. Keep personal details private and use Report if needed.
+              Messages are shared with everyone in this group. Keep personal details private.
               {' '}Chat starts when at least {GROUP_LIMITS.MIN_PARTICIPANTS} participants have joined and allows up to {GROUP_LIMITS.MAX_PARTICIPANTS}.
             </p>
             <button className="btn btn-primary mt-6 !px-7 !py-3" type="button" onClick={group.join} disabled={!group.connected || group.joining || group.groupFull}>
@@ -115,12 +108,6 @@ export default function GroupChatPage() {
         )}
       </main>
 
-      {reportingMessageId && (
-        <ReportModal
-          onSubmit={submitReport}
-          onClose={() => setReportingMessageId(null)}
-        />
-      )}
     </div>
   );
 }

@@ -14,7 +14,7 @@ export default function Safety() {
           <li>No sharing or asking for other people’s private information.</li>
           <li>No illegal activity.</li>
         </ul>
-        <p>Breaking these rules can lead to reports and a temporary block.</p>
+        <p>Breaking these rules can lead to access restrictions or a temporary block.</p>
       </section>
       <section id="tips">
         <h2>Stay safe</h2>
@@ -27,15 +27,11 @@ export default function Safety() {
         </ul>
       </section>
       <section>
-        <h2>Reporting</h2>
-        <p>Use the menu in the chat header to report a stranger, even right after they leave. Reports never include chat text. If several different people report the same person, they are temporarily blocked automatically.</p>
-      </section>
-      <section>
         <h2>Automatic protection</h2>
         <ul>
           <li>Message rate limiting and duplicate-message detection.</li>
           <li>Maximum message length and input cleaning.</li>
-          <li>Temporary blocks for flooding or repeated reports.</li>
+          <li>Temporary blocks for flooding.</li>
           <li>Idle chats and searches are closed automatically.</li>
         </ul>
         <p>If you are in danger or feel unsafe, contact local emergency services. In Bangladesh, dial 999.</p>

@@ -33,7 +33,7 @@ export function attachSocketServer(httpServer: HttpServer): { io: ChatServer; cl
   const io: ChatServer = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(httpServer, {
     maxHttpBufferSize: config.limits.maxPayloadBytes,
     pingInterval: 20_000,
-    pingTimeout: 20_000,
+    pingTimeout: 60_000,
     connectionStateRecovery: {
       maxDisconnectionDuration: config.sessions.socketRecoveryGraceMs,
       skipMiddlewares: false,

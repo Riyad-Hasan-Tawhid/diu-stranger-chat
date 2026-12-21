@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectSocket, getSocket, requireSocket } from '@/lib/socketClient';
 import { EVENTS, ERROR_CODES, LIMITS } from '@/lib/constants';
 import { useNotificationSound } from '@/hooks/useNotificationSound';
-import type { ChatMessage, ChatStatus, EndReason, MessageReply, Notice, PublicConfig, ReportReason, ReportResult } from '@/lib/types';
+import type { ChatMessage, ChatStatus, EndReason, MessageReply, Notice, PublicConfig } from '@/lib/types';
 
 const MAX_MESSAGES = 500;
 let localId = 0;
@@ -325,11 +325,6 @@ export function useChat() {
     }).catch(() => flash('Message could not be unsent.', 'warn'));
   }, [flash]);
 
-  const report = useCallback((reason: ReportReason, detail: string): Promise<ReportResult> => {
-    const socket = requireSocket();
-    return socket.timeout(8000).emitWithAck(EVENTS.REPORT, { reason, detail }).catch(() => ({ ok: false }));
-  }, []);
-
   return {
     status,
     endReason,
@@ -351,6 +346,5 @@ export function useChat() {
     unsendMessageForEveryone,
     notifyTyping,
     stopTyping: setTypingOff,
-    report,
   };
 }

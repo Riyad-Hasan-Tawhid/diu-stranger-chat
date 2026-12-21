@@ -7,13 +7,11 @@ import { ChatHeader } from '@/components/chat/ChatHeader';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
-import { ReportModal } from '@/components/chat/ReportModal';
 import { IdleView, SearchingView, EndedView } from '@/components/chat/Views';
 
 export default function ChatPage() {
   const chat = useChat();
-  const { status, start, next, stop, send, report, flash } = chat;
-  const [reporting, setReporting] = useState(false);
+  const { status, start, next, stop, send } = chat;
   const [replyTo, setReplyTo] = useState<MessageReply | null>(null);
 
   // "Start Chatting" on the landing page links here with ?autostart=1.
@@ -63,7 +61,6 @@ export default function ChatPage() {
               online={chat.online}
               onNext={next}
               onStop={stop}
-              onReport={() => setReporting(true)}
               notificationSoundEnabled={chat.notificationSoundEnabled}
               onToggleNotificationSound={chat.toggleNotificationSound}
             />
@@ -101,15 +98,6 @@ export default function ChatPage() {
         </div>
       )}
 
-      {reporting && (
-        <ReportModal
-          onSubmit={report}
-          onClose={(sent) => {
-            setReporting(false);
-            if (sent) flash('Report sent. Thank you. You can press Next to move on.');
-          }}
-        />
-      )}
     </div>
   );
 }
