@@ -6,11 +6,6 @@ import type { ClientToServerEvents, ServerToClientEvents } from './socketTypes.j
 export type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 let socket: ClientSocket | null = null;
 
-function reconnectOnBrowserResume() {
-  if (!socket || socket.connected) return;
-  socket.connect();
-}
-
 function getDeviceId() {
   // Random anonymous id kept only in this browser; lets us block abusers without accounts.
   try {
@@ -40,10 +35,6 @@ export function getSocket() {
       timeout: 20_000,
       auth: { deviceId: getDeviceId() },
     }) as ClientSocket;
-    window.addEventListener('online', reconnectOnBrowserResume);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') reconnectOnBrowserResume();
-    });
   }
   return socket;
 }
